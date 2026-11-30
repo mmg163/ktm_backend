@@ -1,0 +1,418 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "KTM Identity Auth API",
+    "description": "Аутентификация Ktm.Identity (AUTH-01, ADR-0009) доступна при настроенном списке провайдеров. Access JWT подписывается HS256 и действует 15 минут по умолчанию. Срок семейства refresh по умолчанию составляет 14 дней. Сервер хранит только SHA-256-хэши refresh-токенов и отзывает семейство при повторном использовании. Все временные поля имеют формат UTC ISO 8601 с Z.",
+    "version": "v1"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "tags": [
+    {
+      "name": "auth",
+      "description": "Вход, обновление токенов, выход, текущий пользователь"
+    }
+  ],
+  "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Вход по логину и секрету",
+        "description": "Опрашивает провайдеров в порядке Identity__Providers, переходит к следующему только при отсутствии аккаунта. При успехе создаёт или обновляет активную учётную запись и её профиль, выдаёт access JWT и refresh нового семейства. При отказе применяет единый 401, выравнивает время ответа и пишет login_failure. Отказ заблокированного аккаунта дополнительно пишет lockout.",
+        "operationId": "Login",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK — пара токенов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request — ошибка валидации тела",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized — единый отказ без раскрытия причины. Тела ответов различаются только traceId запроса.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Обновление пары токенов",
+        "description": "Ротирует refresh и выдаёт новый access JWT с именем и группами из сохранённого профиля. Повторное предъявление использованного или отозванного refresh отзывает всё семейство, пишет lockout и возвращает 401. Неизвестный или истёкший токен и неактивная учётная запись также дают 401.",
+        "operationId": "RefreshTokens",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK — новая пара токенов (refresh ротирован)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request — ошибка валидации тела",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized — невалидный, истёкший, отозванный или повторно использованный refresh-токен; причина не раскрывается",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large — тело запроса превышает 16 КиБ. Ответ без тела."
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Выход: отзыв семейства refresh-токенов",
+        "description": "Отзывает всё семейство предъявленного refresh-токена. Идемпотентно: неизвестный, истёкший или уже отозванный токен также даёт 204 (без оракула валидности). Access JWT доживает свой срок (≤15 мин по умолчанию). Событие аудита: logout.",
+        "operationId": "Logout",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content — семейство отозвано (или токен неизвестен; ответ одинаков)"
+          },
+          "400": {
+            "description": "Bad Request — ошибка валидации тела",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large — тело запроса превышает 16 КиБ. Ответ без тела."
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "Данные текущего пользователя",
+        "description": "Требует действующий access JWT (Authorization: Bearer) и активную учётную запись. Поля id, login, provider, employeeId, lastLoginAt берутся из ktm.users. Поля name и groups берутся из предъявленного JWT, выданного при входе или refresh.",
+        "operationId": "GetCurrentUser",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK — данные пользователя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized — отсутствует или невалиден access JWT, либо учётная запись отсутствует или неактивна",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": ["Bearer"]
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Access JWT (HS256), выдаётся /login и /refresh; срок 15 мин по умолчанию"
+      }
+    },
+    "schemas": {
+      "LoginRequest": {
+        "type": "object",
+        "required": ["login", "secret"],
+        "properties": {
+          "login": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Логин пользователя"
+          },
+          "secret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Секрет (пароль); не логируется и не попадает в аудит"
+          }
+        }
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "required": ["refreshToken"],
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Выданный сервером refresh-токен имеет 43 символа base64url без заполнения. Значение другого формата обрабатывается как неизвестный токен."
+          }
+        }
+      },
+      "LogoutRequest": {
+        "type": "object",
+        "required": ["refreshToken"],
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Выданный сервером refresh-токен имеет 43 символа base64url без заполнения. Значение другого формата обрабатывается как неизвестный токен."
+          }
+        }
+      },
+      "TokenPairResponse": {
+        "type": "object",
+        "required": ["accessToken", "tokenType", "expiresIn", "refreshToken"],
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "Access JWT (HS256, kid в заголовке)"
+          },
+          "tokenType": {
+            "type": "string",
+            "enum": ["Bearer"],
+            "description": "Тип токена для заголовка Authorization"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "description": "Срок действия access-токена в секундах (900 по умолчанию)",
+            "example": 900
+          },
+          "refreshToken": {
+            "type": "string",
+            "description": "Новый refresh-токен; предыдущий (если был) использован и больше не действителен"
+          }
+        }
+      },
+      "MeResponse": {
+        "type": "object",
+        "required": ["id", "login", "provider", "name", "groups"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID учётной записи (ktm.users.id)"
+          },
+          "login": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string",
+            "description": "Имя провайдера, через который выполнен вход"
+          },
+          "name": {
+            "type": "string",
+            "description": "Отображаемое имя из claims access-токена"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Группы из claims access-токена; маппинг в роли — AUTH-04"
+          },
+          "employeeId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Ссылка на сотрудника Directory; null, если не привязан (FK появится после реализации Directory)"
+          },
+          "lastLoginAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Последний успешный вход, UTC с Z",
+            "example": "2026-11-29T12:00:00Z"
+          }
+        }
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "required": ["traceId"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "instance": {
+            "type": "string",
+            "nullable": true
+          },
+          "traceId": {
+            "type": "string",
+            "description": "Идентификатор трассировки (ADR-0008)"
+          }
+        }
+      },
+      "HttpValidationProblemDetails": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProblemDetails"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "errors": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "description": "Ошибки валидации по полям"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
