@@ -1,0 +1,67 @@
+### KTM Identity Auth API - примеры запросов (Rider / VS Code REST Client)
+### Контракт: docs/api/auth.openapi.json; решения: docs/adr/0009-identity-authentication.md (AUTH-01).
+### Порт Ktm.Api из launchSettings.json. Для ручного прогона в Development или Test
+### задайте Identity__Providers=fake или Identity__Providers__0=fake и настройки токенов по ADR-0009.
+
+@baseUrl = http://localhost:5143
+@accessToken = <accessToken из ответа login>
+@refreshToken = <refreshToken из ответа login>
+
+### Вход: успех -> 200, пара токенов (expiresIn в секундах, 900 по умолчанию)
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "login": "ivanov", "secret": "correct-secret" }
+
+### Вход: неизвестный логин -> 401, поля совпадают с отказом по неверному секрету за исключением traceId.
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "login": "no-such-user", "secret": "whatever" }
+
+### Вход: неверный секрет -> тот же 401
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "login": "ivanov", "secret": "wrong-secret" }
+
+### Вход: ошибка валидации (пустой login) -> 400 HttpValidationProblemDetails
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "login": "", "secret": "x" }
+
+### Обновление: успех -> 200, новая пара; access JWT содержит сохранённое имя и группы.
+POST {{baseUrl}}/api/v1/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{refreshToken}}" }
+
+### Обновление: reuse уже использованного токена -> 401 и отзыв всего семейства (lockout в аудите)
+POST {{baseUrl}}/api/v1/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{refreshToken}}" }
+
+### Выход: отзыв семейства refresh -> 204 (идемпотентно)
+POST {{baseUrl}}/api/v1/auth/logout
+Content-Type: application/json
+
+{ "refreshToken": "{{refreshToken}}" }
+
+### Выход: повторный/неизвестный токен -> тоже 204, без оракула валидности
+POST {{baseUrl}}/api/v1/auth/logout
+Content-Type: application/json
+
+{ "refreshToken": "unknown-token" }
+
+### Текущий пользователь: успех -> 200 (name/groups из claims токена, время UTC с Z)
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer {{accessToken}}
+
+### Текущий пользователь: без токена -> 401
+GET {{baseUrl}}/api/v1/auth/me
+
+### Текущий пользователь: невалидный токен -> 401
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer invalid.token.value

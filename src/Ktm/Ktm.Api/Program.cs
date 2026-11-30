@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Ktm.Directory.Infrastructure;
 using Ktm.Identity.Infrastructure;
 using Ktm.HostedServices;
+using Ktm.Api.Authentication;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,6 +25,19 @@ if (builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
     builder.Services.AddModuleDatabase<IdentityDbContext>(builder.Configuration, "Ktm:Api:Postgres");
 }
 
+var providerSection = builder.Configuration.GetSection("Identity:Providers");
+var identityEnabled = providerSection.Value is not null || providerSection.GetChildren().Any();
+if (identityEnabled)
+{
+    if (!builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
+    {
+        throw new InvalidOperationException("Ktm:Api:Postgres is required when Identity is enabled.");
+    }
+
+    builder.Services.AddIdentityInfrastructure(builder.Configuration, builder.Environment.EnvironmentName);
+    builder.Services.AddKtmBearerAuthentication();
+}
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -34,6 +48,12 @@ if (app.Environment.IsDevelopment())
 
 app.UseExceptionHandler();
 app.UseHttpsRedirection();
+if (identityEnabled)
+{
+    app.UseAuthentication();
+    app.UseAuthorization();
+    app.MapAuthEndpoints();
+}
 
 var summaries = new[]
 {

@@ -8,6 +8,8 @@
     <ItemGroup>
         <!-- Ktm.Api -->
         <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+        <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
+        <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
 
         <!-- Data Saver admin: только UI-middleware (MIT, встроенные ассеты swagger-ui - Apache-2.0); генерация документа - встроенный Microsoft.AspNetCore.OpenApi, SwaggerGen не нужен -->
         <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.1" />
