@@ -189,6 +189,7 @@ public static class IdentityRegistration
 
     public static IServiceCollection AddLocalIdentityProvider(this IServiceCollection services)
     {
+        services.AddHostedService<LocalAdminSeedService>();
         return services.AddIdentityProvider<LocalIdentityProvider>();
     }
 }
