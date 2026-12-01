@@ -48,6 +48,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
         {
             entity.ToTable("local_credentials");
             entity.HasKey(c => c.UserId);
+            entity.HasOne<UserEntity>().WithOne().HasForeignKey<LocalCredentialEntity>(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
             entity.Property(c => c.UserId).HasColumnName("user_id");
             entity.Property(c => c.PasswordHash).HasColumnName("password_hash");
             entity.Property(c => c.Salt).HasColumnName("salt");

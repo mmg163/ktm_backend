@@ -20,7 +20,7 @@ public sealed class LocalIdentityProvider(
 
     public async Task<IdentityAuthResult> AuthenticateAsync(string login, string secret, CancellationToken cancellationToken)
     {
-        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var now = IdentityTime.ToDatabase(timeProvider.GetUtcNow());
 
         var userEntity = await dbContext.Users
             .FirstOrDefaultAsync(u => u.Provider == "local" && u.Login == login, cancellationToken);

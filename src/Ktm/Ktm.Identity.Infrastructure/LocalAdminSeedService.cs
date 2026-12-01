@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Ktm.Identity.Infrastructure;
 
@@ -11,10 +12,16 @@ public sealed class LocalAdminSeedService(
     IServiceScopeFactory scopeFactory,
     IConfiguration configuration,
     ILogger<LocalAdminSeedService> logger,
-    TimeProvider timeProvider) : IHostedService
+    TimeProvider timeProvider,
+    IOptions<IdentityConfiguration> identityOptions) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        if (!identityOptions.Value.Providers.Contains("local", StringComparer.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         var adminPassword = configuration["Identity:Local:AdminPassword"]
                             ?? Environment.GetEnvironmentVariable("KTM_IDENTITY_LOCAL_ADMIN_PASSWORD");
 
@@ -31,7 +38,7 @@ public sealed class LocalAdminSeedService(
         var existingUser = await dbContext.Users
             .FirstOrDefaultAsync(u => u.Provider == "local" && u.Login == adminLogin, cancellationToken);
 
-        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var now = IdentityTime.ToDatabase(timeProvider.GetUtcNow());
 
         if (existingUser is null)
         {

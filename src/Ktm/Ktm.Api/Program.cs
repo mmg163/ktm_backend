@@ -35,6 +35,7 @@ if (identityEnabled)
     }
 
     builder.Services.AddIdentityInfrastructure(builder.Configuration, builder.Environment.EnvironmentName);
+    builder.Services.AddLocalIdentityProvider();
     builder.Services.AddKtmBearerAuthentication();
 }
 
@@ -44,6 +45,7 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "KTM API v1"));
 }
 
 app.UseExceptionHandler();
