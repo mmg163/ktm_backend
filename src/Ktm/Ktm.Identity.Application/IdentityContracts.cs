@@ -111,6 +111,17 @@ public sealed class AuthOptions
     public TimeSpan AccessTokenLifetime { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan RefreshTokenLifetime { get; init; } = TimeSpan.FromDays(14);
     public TimeSpan MinLoginDuration { get; init; } = TimeSpan.FromMilliseconds(250);
+    public LocalAuthOptions Local { get; init; } = new();
+}
+
+public sealed class LocalAuthOptions
+{
+    public int MinPasswordLength { get; init; } = 8;
+    public int MaxFailedAttempts { get; init; } = 5;
+    public TimeSpan LockoutDuration { get; init; } = TimeSpan.FromMinutes(15);
+    public int Iterations { get; init; } = 2;
+    public int MemorySize { get; init; } = 65536; // 64 MB
+    public int Parallelism { get; init; } = 4;
 }
 
 public sealed record TokenPair(string AccessToken, string TokenType, int ExpiresIn, string RefreshToken);

@@ -33,7 +33,7 @@
 | Пакет | Версия | Где используется | Примечание |
 |---|---|---|---|
 | `Microsoft.AspNetCore.Authentication.JwtBearer` | 10.0.15 | только `Ktm.Api` | ветка 10.0.x по платформе net10.0, выровнена с `Microsoft.AspNetCore.OpenApi` 10.0.15; зависимость `Microsoft.IdentityModel.Protocols.OpenIdConnect` 8.19.2 |
-| `Microsoft.IdentityModel.JsonWebTokens` | 8.23.0 | `Ktm.Identity.Infrastructure` (выпуск access JWT) | актуальная стабильная 8.x; зависимость `Microsoft.IdentityModel.Tokens` 8.23.0 |
+| `Konscious.Security.Cryptography.Argon2` | 1.3.1 | `Ktm.Identity.Infrastructure` | Хэширование паролей Argon2id (AUTH-02, MIT) |
 
 Прямая фиксация `JsonWebTokens` 8.23.0 поднимает транзитивные IdentityModel-пакеты с 8.19.2 (их тянет JwtBearer) до 8.23.0 — одна ветка 8.x, breaking-изменений в пределах ветки нет. Совместимость подтверждается прогоном `dotnet restore` без NU1xxx и `dotnet test` (ADR-0001). Версии добавляются в `src/Ktm/Directory.Packages.props` задачей developer; Application ссылок на эти пакеты не получает. Таблица пакетов ADR-0001 дополнена строками со ссылкой на этот ADR.
 

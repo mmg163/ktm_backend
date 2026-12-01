@@ -186,4 +186,10 @@ public static class IdentityRegistration
         services.AddScoped<IIdentityProvider, TProvider>();
         return services;
     }
+
+    public static IServiceCollection AddLocalIdentityProvider(this IServiceCollection services)
+    {
+        services.AddHostedService<LocalAdminSeedService>();
+        return services.AddIdentityProvider<LocalIdentityProvider>();
+    }
 }

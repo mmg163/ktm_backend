@@ -4,8 +4,9 @@ namespace Ktm.Identity.Infrastructure;
 
 public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> options) : DbContext(options)
 {
-    internal DbSet<UserEntity> Users => Set<UserEntity>();
-    internal DbSet<RefreshTokenEntity> RefreshTokens => Set<RefreshTokenEntity>();
+    public DbSet<UserEntity> Users => Set<UserEntity>();
+    public DbSet<RefreshTokenEntity> RefreshTokens => Set<RefreshTokenEntity>();
+    public DbSet<LocalCredentialEntity> LocalCredentials => Set<LocalCredentialEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -42,10 +43,27 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             entity.HasIndex(token => token.TokenHash).IsUnique();
             entity.HasIndex(token => token.FamilyId);
         });
+
+        modelBuilder.Entity<LocalCredentialEntity>(entity =>
+        {
+            entity.ToTable("local_credentials");
+            entity.HasKey(c => c.UserId);
+            entity.HasOne<UserEntity>().WithOne().HasForeignKey<LocalCredentialEntity>(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(c => c.UserId).HasColumnName("user_id");
+            entity.Property(c => c.PasswordHash).HasColumnName("password_hash");
+            entity.Property(c => c.Salt).HasColumnName("salt");
+            entity.Property(c => c.Iterations).HasColumnName("iterations");
+            entity.Property(c => c.MemorySize).HasColumnName("memory_size");
+            entity.Property(c => c.Parallelism).HasColumnName("parallelism");
+            entity.Property(c => c.MustChange).HasColumnName("must_change");
+            entity.Property(c => c.FailedAttempts).HasColumnName("failed_attempts");
+            entity.Property(c => c.LockedUntil).HasColumnName("locked_until").HasColumnType("timestamp without time zone");
+            entity.Property(c => c.PasswordChangedAt).HasColumnName("password_changed_at").HasColumnType("timestamp without time zone");
+        });
     }
 }
 
-internal sealed class UserEntity
+public sealed class UserEntity
 {
     public Guid Id { get; set; }
     public string Login { get; set; } = "";
@@ -58,7 +76,7 @@ internal sealed class UserEntity
     public DateTime? LastLoginAt { get; set; }
 }
 
-internal sealed class RefreshTokenEntity
+public sealed class RefreshTokenEntity
 {
     public Guid Id { get; set; }
     public Guid UserId { get; set; }
@@ -68,4 +86,18 @@ internal sealed class RefreshTokenEntity
     public DateTime ExpiresAt { get; set; }
     public DateTime? RevokedAt { get; set; }
     public Guid? ReplacedById { get; set; }
+}
+
+public sealed class LocalCredentialEntity
+{
+    public Guid UserId { get; set; }
+    public byte[] PasswordHash { get; set; } = [];
+    public byte[] Salt { get; set; } = [];
+    public int Iterations { get; set; }
+    public int MemorySize { get; set; }
+    public int Parallelism { get; set; }
+    public bool MustChange { get; set; }
+    public int FailedAttempts { get; set; }
+    public DateTime? LockedUntil { get; set; }
+    public DateTime PasswordChangedAt { get; set; }
 }
