@@ -186,4 +186,9 @@ public static class IdentityRegistration
         services.AddScoped<IIdentityProvider, TProvider>();
         return services;
     }
+
+    public static IServiceCollection AddLocalIdentityProvider(this IServiceCollection services)
+    {
+        return services.AddIdentityProvider<LocalIdentityProvider>();
+    }
 }
