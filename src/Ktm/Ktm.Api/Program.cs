@@ -4,6 +4,8 @@ using Ktm.Directory.Infrastructure;
 using Ktm.Identity.Infrastructure;
 using Ktm.HostedServices;
 using Ktm.Api.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -16,7 +18,38 @@ builder.Services.AddOptions<TimeOptions>()
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+var providerSection = builder.Configuration.GetSection("Identity:Providers");
+var identityEnabled = providerSection.Value is not null || providerSection.GetChildren().Any();
+builder.Services.AddOpenApi(options =>
+{
+    if (!identityEnabled) return;
+
+    options.AddDocumentTransformer((document, _, _) =>
+    {
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+        document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT"
+        };
+        return Task.CompletedTask;
+    });
+    options.AddOperationTransformer((operation, context, _) =>
+    {
+        var metadata = context.Description.ActionDescriptor.EndpointMetadata;
+        if (metadata.OfType<IAuthorizeData>().Any() && !metadata.OfType<IAllowAnonymous>().Any())
+        {
+            operation.Security ??= [];
+            operation.Security.Add(new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference("Bearer", context.Document)] = []
+            });
+        }
+        return Task.CompletedTask;
+    });
+});
 builder.Services.AddProblemDetails();
 builder.Services.AddSingleton(TimeProvider.System);
 if (builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
@@ -25,8 +58,6 @@ if (builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
     builder.Services.AddModuleDatabase<IdentityDbContext>(builder.Configuration, "Ktm:Api:Postgres");
 }
 
-var providerSection = builder.Configuration.GetSection("Identity:Providers");
-var identityEnabled = providerSection.Value is not null || providerSection.GetChildren().Any();
 if (identityEnabled)
 {
     if (!builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
