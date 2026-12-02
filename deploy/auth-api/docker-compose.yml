@@ -1,0 +1,62 @@
+services:
+  migrate:
+    image: postgres:16.16-alpine3.24
+    user: "1654:1654"
+    entrypoint: ["sh", "/migrate/migrate.sh"]
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/lib/postgresql/data
+    environment:
+      DataSaver__Postgres__Host: ${DB_HOST:?Set DB_HOST in .env}
+      DataSaver__Postgres__Port: ${DB_PORT:-5432}
+      DataSaver__Postgres__Database: ${DB_NAME:?Set DB_NAME in .env}
+      DataSaver__Postgres__SslMode: ${MIGRATE_SSL_MODE:-Require}
+      MIGRATE_LOCK_TIMEOUT_SECONDS: ${MIGRATE_LOCK_TIMEOUT_SECONDS:-120}
+    secrets:
+      - ktm_migrator_password
+    volumes:
+      - ../../db:/db:ro
+      - ../data-saver/migrate:/migrate:ro
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/auth-api/Dockerfile
+    image: ktm-auth-api:local
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Ktm__Api__Postgres__Host: ${DB_HOST:?Set DB_HOST in .env}
+      Ktm__Api__Postgres__Port: ${DB_PORT:-5432}
+      Ktm__Api__Postgres__Database: ${DB_NAME:?Set DB_NAME in .env}
+      Ktm__Api__Postgres__Username: ktm_app
+      Ktm__Api__Postgres__Password_FILE: /run/secrets/ktm_app_password
+      Identity__Providers: local
+      Identity__Tokens__Issuer: ${JWT_ISSUER:?Set JWT_ISSUER in .env}
+      Identity__Tokens__Audience: ${JWT_AUDIENCE:?Set JWT_AUDIENCE in .env}
+      Identity__Tokens__SigningKeys__0__Kid: ${JWT_KEY_ID:?Set JWT_KEY_ID in .env}
+      Identity__Tokens__SigningKeys__0__Key_FILE: /run/secrets/jwt_signing_key
+      Identity__Local__AdminLogin: ${ADMIN_LOGIN:-admin}
+      IDENTITY_BOOTSTRAP_PASSWORD_FILE: /run/secrets/bootstrap_password
+    secrets:
+      - ktm_app_password
+      - jwt_signing_key
+      - bootstrap_password
+    ports:
+      - "127.0.0.1:${AUTH_API_PORT:-8080}:8080"
+
+secrets:
+  ktm_migrator_password:
+    file: ./secrets/ktm_migrator_password
+  ktm_app_password:
+    file: ./secrets/ktm_app_password
+  jwt_signing_key:
+    file: ./secrets/jwt_signing_key
+  bootstrap_password:
+    file: ./secrets/bootstrap_password
