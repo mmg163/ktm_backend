@@ -85,6 +85,7 @@ Testcontainers) v3 не даёт. Миграция на v3 - отдельное 
 | `Microsoft.Extensions.TimeProvider.Testing` | 10.11.1 | `FakeTimeProvider` |
 | `Microsoft.AspNetCore.Authentication.JwtBearer` | 10.0.15 | MIT (проверено по nuget.org 2026-11-29); валидация bearer JWT в `Ktm.Api`, [ADR-0009](0009-identity-authentication.md); ветка 10.0.x по платформе |
 | `Microsoft.IdentityModel.JsonWebTokens` | 8.23.0 | MIT (проверено по nuget.org 2026-11-29); выпуск access JWT в `Ktm.Identity.Infrastructure`, [ADR-0009](0009-identity-authentication.md); поднимает транзитивные IdentityModel JwtBearer с 8.19.2 до 8.23.0 (одна ветка 8.x) |
+| `Konscious.Security.Cryptography.Argon2` | 1.3.1 | MIT, вычисление Argon2id для локальных паролей в `Ktm.Identity.Infrastructure`. [ADR-0011](0011-local-auth-roles-and-data-scope.md) |
 | `LateApexEarlySpeed.Json.Schema` | 5.0.0 | лицензия BSD-3-Clause (nuspec, без платных условий; https://licenses.nuget.org/BSD-3-Clause); проверка тела сообщения по JSON Schema 2020-12 (`docs/api/kafka-event.schema.json`), `format: date-time` проверяется; используется за `ISchemaValidator`, только в `Core/Decoding`. Встроенный `date-time` не принимает дробную часть секунд длиннее 7 цифр, поэтому подменён собственным форматом RFC 3339 (декодер сам усекает время до микросекунд) |
 
 Выбор пакета для JSON Schema: `JsonSchema.Net` 9.7.0 отклонён по решению лида проекта - его бинарный релиз

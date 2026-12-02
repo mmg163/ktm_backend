@@ -33,6 +33,8 @@ public sealed class AccessPolicyTests : IAsyncLifetime
         var registrations = new ServiceCollection();
         registrations.AddDbContext<IdentityDbContext>(options => options.UseNpgsql(appConnection));
         registrations.AddSingleton<TimeProvider>(time);
+        registrations.AddSingleton(Options.Create(new LocalAuthOptions()));
+        registrations.AddSingleton<IPasswordHasher, Argon2PasswordHasher>();
         registrations.AddScoped<IEffectiveAccessReader, EffectiveAccessReader>();
         registrations.AddScoped<IAccessAdministration, AccessAdministrationService>();
         services = registrations.BuildServiceProvider();
@@ -167,12 +169,13 @@ public sealed class AccessPolicyTests : IAsyncLifetime
                 INSERT INTO ktm.users(id, login, provider, external_id, display_name, groups)
                 VALUES (@existing, 'bootstrap-existing', 'local', 'existing', 'Existing', ARRAY['users']),
                        (@other, 'other', 'local', 'other', 'Other', ARRAY['admins']);
-                INSERT INTO ktm.local_credentials(user_id, password_hash, salt, iterations, memory_size, parallelism,
-                                                  must_change, failed_attempts, password_changed_at)
-                VALUES (@existing, decode('01','hex'), decode('02','hex'), 2, 65536, 4, false, 0, timestamp '2026-01-01');
+                INSERT INTO ktm.local_credentials(user_id, password_hash, must_change, failed_attempts, password_changed_at)
+                VALUES (@existing, @password_hash, false, 0, timestamp '2026-01-01');
                 """, connection);
             command.Parameters.AddWithValue("existing", existingId);
             command.Parameters.AddWithValue("other", unrelatedId);
+            command.Parameters.AddWithValue("password_hash",
+                services.GetRequiredService<IPasswordHasher>().Hash("example-existing-password"));
             await command.ExecuteNonQueryAsync();
         }
 
@@ -185,6 +188,7 @@ public sealed class AccessPolicyTests : IAsyncLifetime
             Assert.Equal(existingId, assignment.UserId);
             Assert.Equal(AdminRole, assignment.RoleId);
             Assert.Equal("global", assignment.ScopeKind);
+            Assert.True(assignment.IsPrimary);
             Assert.False(await db.UserRoleAssignments.AnyAsync(item => item.UserId == unrelatedId));
             var audit = Assert.Single(await db.Set<AuditEventEntity>().Where(item => item.Action == "bootstrap.initialize").ToListAsync());
             Assert.Equal(existingId.ToString(), audit.TargetId);

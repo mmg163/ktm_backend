@@ -6,10 +6,14 @@ import { sectionModules } from './sections/index.js';
 const menu = document.getElementById('menu');
 const content = document.getElementById('content');
 const fatal = document.getElementById('fatal');
+const authorization = document.getElementById('authorization');
+const tokenInput = document.getElementById('access-token');
 
 let cleanup = null;
+let current = null;
 
 async function open(module, button) {
+    current = { module, button };
     if (cleanup) {
         cleanup();
         cleanup = null;
@@ -23,6 +27,24 @@ async function open(module, button) {
     const result = await module.render(content, api);
     cleanup = typeof result === 'function' ? result : null;
 }
+
+function reopen() {
+    if (current) {
+        open(current.module, current.button);
+    }
+}
+
+authorization.addEventListener('submit', event => {
+    event.preventDefault();
+    api.setAccessToken(tokenInput.value);
+    tokenInput.value = '';
+    reopen();
+});
+
+authorization.addEventListener('reset', () => {
+    api.setAccessToken('');
+    reopen();
+});
 
 async function main() {
     let sections;
@@ -60,5 +82,14 @@ async function main() {
     }
 }
 
-window.addEventListener('pagehide', () => cleanup?.());
+window.addEventListener('pagehide', () => {
+    api.setAccessToken('');
+    cleanup?.();
+    content.replaceChildren();
+});
+window.addEventListener('pageshow', event => {
+    if (event.persisted) {
+        reopen();
+    }
+});
 main();

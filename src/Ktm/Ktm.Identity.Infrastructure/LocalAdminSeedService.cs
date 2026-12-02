@@ -46,16 +46,19 @@ public sealed class LocalAdminSeedService(
             return;
         }
 
-        var existingUser = await dbContext.Users
-            .FirstOrDefaultAsync(u => u.Provider == "local" && u.Login == adminLogin, cancellationToken);
+        var existingUser = await LocalUsers.WithLogin(dbContext, adminLogin).SingleOrDefaultAsync(cancellationToken);
 
         var now = IdentityTime.ToDatabase(timeProvider.GetUtcNow());
 
         if (existingUser is null)
         {
             var userId = Guid.NewGuid();
-            var salt = LocalIdentityProvider.GenerateSalt();
-            var hash = LocalIdentityProvider.HashPassword(adminPassword, salt, 2, 65536, 4);
+            var localOptions = scope.ServiceProvider.GetRequiredService<IOptions<LocalAuthOptions>>().Value;
+            if (!localOptions.IsValidPassword(adminLogin, adminPassword))
+            {
+                throw new InvalidOperationException("The initial administrator password does not meet the local password policy.");
+            }
+            var hash = scope.ServiceProvider.GetRequiredService<IPasswordHasher>().Hash(adminPassword);
 
             dbContext.Users.Add(new UserEntity
             {
@@ -72,10 +75,6 @@ public sealed class LocalAdminSeedService(
             {
                 UserId = userId,
                 PasswordHash = hash,
-                Salt = salt,
-                Iterations = 2,
-                MemorySize = 65536,
-                Parallelism = 4,
                 MustChange = false,
                 FailedAttempts = 0,
                 LockedUntil = null,
@@ -96,7 +95,7 @@ public sealed class LocalAdminSeedService(
         var assignment = new UserRoleAssignmentEntity
         {
             Id = Guid.NewGuid(), UserId = existingUser.Id,
-            RoleId = Guid.Parse("1e8533ba-2f4d-40e0-8b47-000000000001"), ScopeKind = "global"
+            RoleId = Guid.Parse("1e8533ba-2f4d-40e0-8b47-000000000001"), ScopeKind = "global", IsPrimary = true
         };
         dbContext.UserRoleAssignments.Add(assignment);
         var audit = new AuditEventEntity

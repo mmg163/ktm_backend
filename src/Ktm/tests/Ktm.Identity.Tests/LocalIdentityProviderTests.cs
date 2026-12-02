@@ -19,17 +19,11 @@ public sealed class LocalIdentityProviderTests
         services.AddSingleton<TimeProvider>(timeProvider);
         auditSink = new FakeAuditSink();
         services.AddSingleton<IAuditSink>(auditSink);
-        services.AddSingleton<IOptions<AuthOptions>>(Options.Create(new AuthOptions
+        services.AddSingleton(Options.Create(new LocalAuthOptions
         {
-            Local = new LocalAuthOptions
-            {
-                MaxFailedAttempts = 2,
-                LockoutDuration = TimeSpan.FromMinutes(10),
-                Iterations = 1,
-                MemorySize = 1024,
-                Parallelism = 1
-            }
+            Argon2 = new Argon2Options { Iterations = 1, MemoryKiB = 1024 }
         }));
+        services.AddSingleton<IPasswordHasher, Argon2PasswordHasher>();
         services.AddScoped<LocalIdentityProvider>();
 
         var sp = services.BuildServiceProvider();
@@ -69,26 +63,22 @@ public sealed class LocalIdentityProviderTests
             Active = true
         });
 
-        var salt = LocalIdentityProvider.GenerateSalt();
-        var hash = LocalIdentityProvider.HashPassword("Secure123!", salt, 1, 1024, 1);
+        var hash = sp.GetRequiredService<IPasswordHasher>().Hash("Secure123!");
         db.LocalCredentials.Add(new LocalCredentialEntity
         {
             UserId = userId,
             PasswordHash = hash,
-            Salt = salt,
-            Iterations = 1,
-            MemorySize = 1024,
-            Parallelism = 1,
             FailedAttempts = 1,
             PasswordChangedAt = DateTime.UtcNow
         });
         await db.SaveChangesAsync();
 
-        var result = await provider.AuthenticateAsync("admin", "Secure123!", CancellationToken.None);
+        var result = await provider.AuthenticateAsync("AdMiN", "Secure123!", CancellationToken.None);
 
         Assert.Equal(IdentityAuthStatus.Success, result.Status);
         Assert.Equal("Admin", result.DisplayName);
         Assert.Equal(["admins"], result.Groups);
+        Assert.Equal("admin", (await db.Users.AsNoTracking().SingleAsync()).Login);
 
         var creds = await db.LocalCredentials.FirstAsync();
         Assert.Equal(0, creds.FailedAttempts);
@@ -113,41 +103,37 @@ public sealed class LocalIdentityProviderTests
             Active = true
         });
 
-        var salt = LocalIdentityProvider.GenerateSalt();
-        var hash = LocalIdentityProvider.HashPassword("Secure123!", salt, 1, 1024, 1);
+        var hash = sp.GetRequiredService<IPasswordHasher>().Hash("Secure123!");
         db.LocalCredentials.Add(new LocalCredentialEntity
         {
             UserId = userId,
             PasswordHash = hash,
-            Salt = salt,
-            Iterations = 1,
-            MemorySize = 1024,
-            Parallelism = 1,
             FailedAttempts = 0,
             PasswordChangedAt = DateTime.UtcNow
         });
         await db.SaveChangesAsync();
 
-        // Attempt 1 (Max is 2)
-        var res1 = await provider.AuthenticateAsync("admin", "WrongPass", CancellationToken.None);
-        Assert.Equal(IdentityAuthStatus.InvalidCredentials, res1.Status);
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            var failure = await provider.AuthenticateAsync("admin", "WrongPass", CancellationToken.None);
+            Assert.Equal(IdentityAuthStatus.InvalidCredentials, failure.Status);
+            var stored = await db.LocalCredentials.AsNoTracking().SingleAsync();
+            Assert.Equal(attempt, stored.FailedAttempts);
+            if (attempt < 5) Assert.Null(stored.LockedUntil);
+        }
 
-        var creds = await db.LocalCredentials.FirstAsync();
-        Assert.Equal(1, creds.FailedAttempts);
-        Assert.Null(creds.LockedUntil);
+        time.Advance(TimeSpan.FromMinutes(15) - TimeSpan.FromTicks(1));
+        var blocked = await provider.AuthenticateAsync("admin", "Secure123!", CancellationToken.None);
+        Assert.Equal(IdentityAuthStatus.Locked, blocked.Status);
+        Assert.Single(audit.Events, e => e.Type == "lockout");
+        Assert.DoesNotContain("WrongPass", string.Join(" ", audit.Events));
 
-        // Attempt 2 -> Triggers lockout
-        var res2 = await provider.AuthenticateAsync("admin", "WrongPass", CancellationToken.None);
-        Assert.Equal(IdentityAuthStatus.InvalidCredentials, res2.Status);
-
-        creds = await db.LocalCredentials.FirstAsync();
-        Assert.Equal(2, creds.FailedAttempts);
-        Assert.NotNull(creds.LockedUntil);
-
-        // Attempt 3 while locked -> Locked status
-        var res3 = await provider.AuthenticateAsync("admin", "Secure123!", CancellationToken.None);
-        Assert.Equal(IdentityAuthStatus.Locked, res3.Status);
-        Assert.Contains(audit.Events, e => e.Type == "lockout");
+        time.Advance(TimeSpan.FromTicks(1));
+        var unlocked = await provider.AuthenticateAsync("admin", "Secure123!", CancellationToken.None);
+        Assert.Equal(IdentityAuthStatus.Success, unlocked.Status);
+        var after = await db.LocalCredentials.AsNoTracking().SingleAsync();
+        Assert.Equal(0, after.FailedAttempts);
+        Assert.Null(after.LockedUntil);
     }
 
     private sealed class FakeAuditSink : IAuditSink

@@ -73,8 +73,13 @@ services:
       DataSaver__Postgres__SslMode: ${DB_SSL_MODE:-Require}
       DataSaver__Postgres__Username: ktm_app
       DataSaver__Postgres__PasswordFile: /run/secrets/ktm_app_password
+      Identity__Tokens__Issuer: ${JWT_ISSUER:?Set JWT_ISSUER in .env}
+      Identity__Tokens__Audience: ${JWT_AUDIENCE:?Set JWT_AUDIENCE in .env}
+      Identity__Tokens__SigningKeys__0__Kid: ${JWT_KEY_ID:?Set JWT_KEY_ID in .env}
+      Identity__Tokens__SigningKeys__0__Key_FILE: /run/secrets/jwt_signing_key
     secrets:
       - ktm_app_password
+      - jwt_signing_key
     depends_on:
       migrate:
         condition: service_completed_successfully
