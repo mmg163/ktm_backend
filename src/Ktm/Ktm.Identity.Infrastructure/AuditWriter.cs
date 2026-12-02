@@ -21,7 +21,7 @@ public static class AuditWriter
         ReasonCode = reasonCode
     };
 
-    public static Task<int> AppendAsync(IdentityDbContext db, AuditEventEntity entry, CancellationToken cancellationToken)
+    public static Task<int> AppendAsync(DbContext db, AuditEventEntity entry, CancellationToken cancellationToken)
     {
         var occurredAt = new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Timestamp, Value = entry.OccurredAt };
         return db.Database.ExecuteSqlInterpolatedAsync($"""

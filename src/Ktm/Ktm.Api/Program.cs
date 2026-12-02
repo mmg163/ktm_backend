@@ -66,6 +66,7 @@ builder.Services.AddOpenApi(options =>
 builder.Services.AddProblemDetails();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.AddEmployeeRating();
+
 if (builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
 {
     builder.Services.AddModuleDatabase<DirectoryDbContext>(builder.Configuration, "Ktm:Api:Postgres");
@@ -83,6 +84,7 @@ if (identityEnabled)
     builder.Services.AddIdentityInfrastructure(builder.Configuration, builder.Environment.EnvironmentName);
     builder.Services.AddLocalIdentityProvider();
     builder.Services.AddKtmBearerAuthentication();
+    builder.AddEmployeeProfiles();
 }
 
 var app = builder.Build();
@@ -112,7 +114,8 @@ if (identityEnabled)
             await next(context);
         }
         catch (BadHttpRequestException exception) when (exception.StatusCode == 400 &&
-            context.GetEndpoint()?.Metadata.GetMetadata<AdminOperation>() is not null && !context.Response.HasStarted)
+            (context.GetEndpoint()?.Metadata.GetMetadata<AdminOperation>() is not null ||
+             context.GetEndpoint()?.Metadata.GetMetadata<EmployeeEndpointMetadata>() is not null) && !context.Response.HasStarted)
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
         }
@@ -126,6 +129,11 @@ if (identityEnabled)
                     ["traceId"] = AuthEndpoints.TraceId(context)
                 }).ExecuteAsync(context);
         }
+        if (context.Response.StatusCode == 400 && !context.Response.HasStarted &&
+            context.GetEndpoint()?.Metadata.GetMetadata<EmployeeEndpointMetadata>() is not null)
+        {
+            await EmployeeEndpoints.Validation(context, new Dictionary<string, string[]>()).ExecuteAsync(context);
+        }
         if (!context.Items.ContainsKey("AdminAuditFailureRecorded") && context.Response.StatusCode is 400 or 401)
             await AdminEndpoints.RecordFailureAsync(context, context.Response.StatusCode == 401 ? "unauthorized" : "validation_failed");
     });
@@ -134,6 +142,7 @@ if (identityEnabled)
     app.MapAdminEndpoints();
     app.MapUsersEndpoints();
     app.MapDirectoryAndAuditEndpoints();
+    app.MapEmployeeEndpoints();
 }
 
 app.Run();
