@@ -206,6 +206,15 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
         using var employee = await admin.PutAsJsonAsync($"/api/v1/admin/users/{user}/employee", new { employeeId = firstEmployee });
         await AssertStatusAsync(HttpStatusCode.OK, employee);
 
+        using var duplicateTarget = await admin.PostAsJsonAsync("/api/v1/admin/users", new { login = "worker2", displayName = "Other worker", password = Password });
+        await AssertStatusAsync(HttpStatusCode.Created, duplicateTarget);
+        var duplicateUserId = (await duplicateTarget.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var duplicate = await admin.PutAsJsonAsync($"/api/v1/admin/users/{duplicateUserId}/employee", new { employeeId = firstEmployee });
+        await AssertStatusAsync(HttpStatusCode.Conflict, duplicate);
+        Assert.Equal("employee_already_linked", (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        using var unknown = await admin.PutAsJsonAsync($"/api/v1/admin/users/{duplicateUserId}/employee", new { employeeId = Guid.NewGuid() });
+        await AssertStatusAsync(HttpStatusCode.NotFound, unknown);
+
         using var worker = factory.CreateClient();
         await LoginAsync(worker, "worker", Password);
         using var list = await worker.GetAsync("/api/v1/directory/employees");

@@ -25,6 +25,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Ktm.Binding.Infrastructure\Ktm.Binding.Infrastructure.csproj" />
+        <ProjectReference Include="..\Ktm.Directory.Infrastructure\Ktm.Directory.Infrastructure.csproj" />
         <ProjectReference Include="..\Ktm.Interpretation.Infrastructure\Ktm.Interpretation.Infrastructure.csproj" />
     </ItemGroup>
 </Project>
