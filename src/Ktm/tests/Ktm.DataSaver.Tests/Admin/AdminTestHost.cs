@@ -78,7 +78,8 @@ internal sealed class AdminTestHost : IAsyncDisposable
         Func<ReprocessRequest, ReplayOpenResult> open,
         Dictionary<string, string?>? admin = null,
         Action<IServiceCollection>? configure = null,
-        bool authenticate = true)
+        bool authenticate = true,
+        IConfiguration? tokenConfiguration = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -104,10 +105,13 @@ internal sealed class AdminTestHost : IAsyncDisposable
         builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new ReprocessOptions()));
         builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new Ktm.DataSaver.Infrastructure.Kafka.KafkaOptions()));
         builder.Services.AddAdmin(configuration);
-        builder.Services.AddSingleton(TokenSettings);
+        if (tokenConfiguration is null)
+        {
+            builder.Services.AddSingleton(TokenSettings);
+        }
         builder.Services.AddSingleton<TestSessionReader>();
         builder.Services.AddSingleton<IIdentitySessionReader>(services => services.GetRequiredService<TestSessionReader>());
-        builder.Services.AddReprocessingAuthorization();
+        builder.Services.AddReprocessingAuthorization(tokenConfiguration ?? new ConfigurationBuilder().Build());
         builder.Services.AddBuiltInAdminSections();
         configure?.Invoke(builder.Services);
 
@@ -116,7 +120,15 @@ internal sealed class AdminTestHost : IAsyncDisposable
         app.UseAuthorization();
         app.MapAdmin();
         app.MapGet("/health/live", () => "alive");
-        await app.StartAsync();
+        try
+        {
+            await app.StartAsync();
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         var client = new HttpClient { BaseAddress = new Uri(address) };
         if (authenticate)
@@ -146,10 +158,17 @@ internal sealed class AdminTestHost : IAsyncDisposable
 
     internal sealed class TestSessionReader : IIdentitySessionReader
     {
+        private int _reads;
+
+        public int Reads => Volatile.Read(ref _reads);
+
         public IdentitySessionState Snapshot { get; set; } = new(true, 0, false, IdentityRoles.Admin);
 
-        public Task<IdentitySessionState?> FindAsync(Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult<IdentitySessionState?>(userId == UserId ? Snapshot : null);
+        public Task<IdentitySessionState?> FindAsync(Guid userId, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _reads);
+            return Task.FromResult<IdentitySessionState?>(userId == UserId ? Snapshot : null);
+        }
     }
 
     public async Task<HttpResponseMessage> PostJobAsync(string json, string? requestedBy = null)

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Confluent.Kafka;
 using Confluent.Kafka.Admin;
 using Ktm.DataSaver.Infrastructure.Observability;
@@ -92,7 +93,9 @@ public sealed class DataSaverHostTests(KafkaFixture kafka, PostgresFixture postg
         Assert.Equal(HttpStatusCode.OK, document.Status);
         Assert.DoesNotContain("/health", document.Body);
         Assert.Equal(HttpStatusCode.OK, swagger.Status);
-        Assert.Equal(HttpStatusCode.OK, jobs.Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, jobs.Status);
+        using var jobsProblem = JsonDocument.Parse(jobs.Body);
+        Assert.Equal(401, jobsProblem.RootElement.GetProperty("status").GetInt32());
         Assert.Equal(HttpStatusCode.OK, ready.Status);
         Assert.Contains("\"status\"", ready.Body);
     }

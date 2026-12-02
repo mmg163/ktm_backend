@@ -11,8 +11,13 @@ public static class ReprocessingAuthorization
     public const string AdminPolicy = "ReprocessingAdmin";
     private static readonly object SessionKey = new();
 
-    public static IServiceCollection AddReprocessingAuthorization(this IServiceCollection services)
+    public static IServiceCollection AddReprocessingAuthorization(this IServiceCollection services, IConfiguration configuration)
     {
+        if (configuration.GetSection("Identity:Tokens").Exists())
+        {
+            services.AddIdentityTokenValidationSettings(configuration);
+        }
+
         services.AddAuthentication().AddJwtBearer();
         services.AddAuthorizationBuilder().AddPolicy(AdminPolicy, policy => policy
             .AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme)
@@ -23,12 +28,25 @@ public static class ReprocessingAuthorization
                 context.User.FindFirst("role")?.Value == IdentityRoles.Admin));
 
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
-            .Configure<IdentityTokenSettings>((options, settings) =>
+            .Configure<IServiceProvider>((options, provider) =>
             {
+                var settings = provider.GetService<IdentityTokenSettings>();
                 options.MapInboundClaims = false;
-                options.TokenValidationParameters = IdentityBearerValidation.CreateParameters(settings);
+                if (settings is not null)
+                {
+                    options.TokenValidationParameters = IdentityBearerValidation.CreateParameters(settings);
+                }
+
                 options.Events = new JwtBearerEvents
                 {
+                    OnMessageReceived = context =>
+                    {
+                        if (settings is null)
+                        {
+                            context.NoResult();
+                        }
+                        return Task.CompletedTask;
+                    },
                     OnTokenValidated = ValidateSessionAsync,
                     OnChallenge = context =>
                     {
