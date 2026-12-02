@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Ktm.Identity.Application;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace Ktm.DataSaver.Tests.Admin;
 
@@ -75,6 +77,35 @@ public sealed class ReprocessingAuthorizationTests
         await using var host = await AdminTestHost.StartAsync(AdminTestHost.Messages(), authenticate: false);
         using var response = await host.Client.GetAsync(route);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WithoutIdentityTokenConfigurationHealthStartsAndJobsRemainUnauthorized(bool withToken)
+    {
+        var empty = new ConfigurationBuilder().Build();
+        await using var host = await AdminTestHost.StartAsync(AdminTestHost.Messages(),
+            authenticate: withToken, tokenConfiguration: empty);
+        using var health = await host.Client.GetAsync("/health/live");
+        using var response = await host.Client.GetAsync(Jobs);
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        await AssertProblemAsync(response, HttpStatusCode.Unauthorized);
+        Assert.Equal("Bearer", Assert.Single(response.Headers.WwwAuthenticate).Scheme);
+        Assert.Equal(0, host.Sessions.Reads);
+    }
+
+    [Fact]
+    public async Task PartiallyConfiguredIdentityTokensFailAtStartup()
+    {
+        var incomplete = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Identity:Tokens:Issuer"] = "configured-without-audience-or-keys"
+        }).Build();
+
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(() =>
+            AdminTestHost.StartAsync(AdminTestHost.Messages(), tokenConfiguration: incomplete));
+        Assert.Contains("Identity token validation settings are invalid.", error.Failures);
     }
 
     private static async Task<System.Text.Json.JsonElement> AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status)
