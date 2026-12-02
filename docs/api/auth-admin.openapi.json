@@ -1,0 +1,1841 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "KTM API администрирования доступа",
+    "version": "v1",
+    "description": "AUTH-05 использует локальные учётные записи и проверяет полномочия по актуальным назначениям. Административные полномочия и разрешение чтения журнала требуются в области global. Предметное чтение ограничивается разрешёнными областями в запросе к БД."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "Bearer": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "admin-users",
+      "description": "Учётные записи, назначения, связь с сотрудником и сброс локального пароля"
+    },
+    {
+      "name": "admin-roles",
+      "description": "Роли и каталог зарегистрированных прав"
+    },
+    {
+      "name": "directory",
+      "description": "Ограниченное областями чтение справочника"
+    },
+    {
+      "name": "admin-audit",
+      "description": "Чтение долговечного журнала"
+    }
+  ],
+  "x-audit-event-schema": {
+    "$ref": "#/components/schemas/AdminAuditEvent"
+  },
+  "paths": {
+    "/api/v1/admin/users": {
+      "get": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "ListAdminUsers",
+        "summary": "Получить список пользователей",
+        "description": "Сортировка по id по возрастанию. Операция включает деактивированные записи.",
+        "x-required-permission": "identity.admin.read",
+        "x-audit-action": "user.list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница пользователей.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "CreateAdminUser",
+        "summary": "Создать локального пользователя",
+        "description": "Создаёт учётную запись с паролем. Назначения и связь с сотрудником меняются отдельными операциями. Пароль не возвращается.",
+        "x-required-permission": "identity.admin.users.manage",
+        "x-audit-action": "user.create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Учётная запись создана.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "required": true,
+                "description": "URI карточки созданного ресурса.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Логин уже занят в рамках провайдера.",
+            "x-error-codes": [
+              "user_identity_conflict"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/UserId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "GetAdminUser",
+        "summary": "Получить карточку пользователя",
+        "description": "Карточка содержит назначения, но не содержит учётных секретов.",
+        "x-required-permission": "identity.admin.read",
+        "x-audit-action": "user.get",
+        "responses": {
+          "200": {
+            "description": "Карточка пользователя.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}/status": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/UserId"
+        }
+      ],
+      "put": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "DeactivateAdminUser",
+        "summary": "Деактивировать пользователя",
+        "description": "Деактивация сохраняет историю и прекращает вход, refresh и доступ по уже выданному JWT. Повтор для деактивированного пользователя идемпотентен.",
+        "x-required-permission": "identity.admin.users.manage",
+        "x-audit-action": "user.deactivate",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeactivateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Текущее состояние пользователя.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "После изменения не останется администратора.",
+            "x-error-codes": [
+              "last_administrator"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}/role-assignments": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/UserId"
+        }
+      ],
+      "put": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "ReplaceAdminUserAssignments",
+        "summary": "Заменить назначения пользователя",
+        "description": "Заменяет весь набор назначений. Пустой массив снимает назначения. Конфликтная пара возвращается в conflictingRoles.",
+        "x-required-permission": "identity.admin.roles.manage",
+        "x-audit-action": "user.assignments.replace",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceAssignmentsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Текущее состояние пользователя.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Итоговые назначения конфликтуют, содержат деактивированную роль или удаляют последнее административное полномочие.",
+            "x-error-codes": [
+              "role_combination_forbidden",
+              "inactive_role",
+              "last_administrator"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}/employee": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/UserId"
+        }
+      ],
+      "put": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "SetAdminUserEmployee",
+        "summary": "Установить связь с сотрудником",
+        "description": "Устанавливает employeeId существующего сотрудника. Явный null снимает связь.",
+        "x-required-permission": "identity.admin.users.manage",
+        "x-audit-action": "user.employee.set",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetEmployeeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Текущее состояние пользователя.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Итоговое состояние нарушает конфликтную пару или инвариант последнего администратора.",
+            "x-error-codes": [
+              "role_combination_forbidden",
+              "last_administrator"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}/password-reset": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/UserId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "admin-users"
+        ],
+        "operationId": "ResetAdminUserPassword",
+        "summary": "Сбросить локальный пароль",
+        "description": "Устанавливает новый пароль и отзывает ранее выданные access- и refresh-токены. Пароль не возвращается.",
+        "x-required-permission": "identity.admin.password.reset",
+        "x-audit-action": "user.password.reset",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Пароль установлен и прежние сессии прекращены."
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Учётные данные этой записи не поддерживают локальный сброс.",
+            "x-error-codes": [
+              "password_reset_not_supported"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/roles": {
+      "get": {
+        "tags": [
+          "admin-roles"
+        ],
+        "operationId": "ListAdminRoles",
+        "summary": "Получить список ролей",
+        "description": "Сортировка по id по возрастанию. Операция включает деактивированные роли.",
+        "x-required-permission": "identity.admin.read",
+        "x-audit-action": "role.list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница ролей.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-roles"
+        ],
+        "operationId": "CreateAdminRole",
+        "summary": "Создать пользовательскую роль",
+        "description": "Создаёт роль с уникальным устойчивым кодом и зарегистрированными правами.",
+        "x-required-permission": "identity.admin.roles.manage",
+        "x-audit-action": "role.create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRoleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Роль создана.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRole"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "required": true,
+                "description": "URI карточки созданного ресурса.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Код роли уже используется.",
+            "x-error-codes": [
+              "role_code_conflict"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/roles/{roleId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/RoleId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "admin-roles"
+        ],
+        "operationId": "GetAdminRole",
+        "summary": "Получить карточку роли",
+        "description": "Возвращает состояние роли и её права.",
+        "x-required-permission": "identity.admin.read",
+        "x-audit-action": "role.get",
+        "responses": {
+          "200": {
+            "description": "Карточка роли.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRole"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/roles/{roleId}/status": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/RoleId"
+        }
+      ],
+      "put": {
+        "tags": [
+          "admin-roles"
+        ],
+        "operationId": "DeactivateAdminRole",
+        "summary": "Деактивировать роль",
+        "description": "Деактивация прекращает действие назначений роли и сохраняет историю.",
+        "x-required-permission": "identity.admin.roles.manage",
+        "x-audit-action": "role.deactivate",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeactivateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Текущее состояние роли.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRole"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "После изменения не останется администратора.",
+            "x-error-codes": [
+              "last_administrator"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/roles/{roleId}/permissions": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/RoleId"
+        }
+      ],
+      "put": {
+        "tags": [
+          "admin-roles"
+        ],
+        "operationId": "ReplaceAdminRolePermissions",
+        "summary": "Заменить права роли",
+        "description": "Заменяет весь набор зарегистрированных прав роли. Пустой массив удаляет права из роли.",
+        "x-required-permission": "identity.admin.roles.manage",
+        "x-audit-action": "role.permissions.replace",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplacePermissionsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Текущее состояние роли.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRole"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Эффективные права вступают в конфликт или удаляют последнее административное полномочие.",
+            "x-error-codes": [
+              "role_combination_forbidden",
+              "last_administrator"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/permissions": {
+      "get": {
+        "tags": [
+          "admin-roles"
+        ],
+        "operationId": "ListAdminPermissions",
+        "summary": "Получить каталог прав",
+        "description": "Коды сортируются по возрастанию. Каталог перечисляет возможности, зарегистрированные политиками приложения.",
+        "x-required-permission": "identity.admin.read",
+        "x-audit-action": "permission.list",
+        "responses": {
+          "200": {
+            "description": "Каталог прав.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionCatalog"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/directory/employees": {
+      "get": {
+        "tags": [
+          "directory"
+        ],
+        "operationId": "ListDirectoryEmployees",
+        "summary": "Получить сотрудников в разрешённых областях",
+        "description": "Возвращает сотрудников, чьи подразделения входят в разрешённую область. Назначение department охватывает разрешённое поддерево, global охватывает весь справочник. Сортировка по id по возрастанию.",
+        "x-required-permission": "directory.employees.read",
+        "x-audit-action": "directory.employee.list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница сотрудников.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/audit": {
+      "get": {
+        "tags": [
+          "admin-audit"
+        ],
+        "operationId": "ListAdminAudit",
+        "summary": "Получить журнал административных операций",
+        "description": "Сортировка по occurredAt и eventId по убыванию. Оба фильтра при наличии применяются одновременно. Событие доступа к журналу записывается после формирования страницы и до ответа.",
+        "x-required-permission": "identity.audit.read",
+        "x-audit-action": "audit.list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/EventId"
+          },
+          {
+            "$ref": "#/components/parameters/TraceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница аудита.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/AuditUnavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "parameters": {
+      "UserId": {
+        "name": "userId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "description": "Идентификатор пользователя.",
+          "format": "uuid"
+        }
+      },
+      "RoleId": {
+        "name": "roleId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "description": "Идентификатор роли.",
+          "format": "uuid"
+        }
+      },
+      "Page": {
+        "name": "page",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      },
+      "PageSize": {
+        "name": "pageSize",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 50
+        }
+      },
+      "EventId": {
+        "name": "eventId",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "description": "Точный идентификатор события.",
+          "format": "uuid"
+        }
+      },
+      "TraceId": {
+        "name": "traceId",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "description": "Точный идентификатор трассировки.",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "responses": {
+      "ValidationError": {
+        "description": "Тело, параметр или вид области недопустим.",
+        "x-error-codes": [
+          "validation_failed"
+        ],
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationProblemDetails"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Отсутствует действующий access JWT или учётная запись недоступна для входа.",
+        "x-error-codes": [
+          "unauthorized"
+        ],
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string",
+              "example": "Bearer"
+            }
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Операция запрещена либо выдаваемые полномочия превышают текущий доступ администратора.",
+        "x-error-codes": [
+          "forbidden",
+          "access_grant_exceeds_authority"
+        ],
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Не найдены пользователь, роль, сотрудник, область или код права.",
+        "x-error-codes": [
+          "not_found"
+        ],
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "AuditUnavailable": {
+        "description": "Недоступна обязательная долговечная запись аудита.",
+        "x-error-codes": [
+          "audit_unavailable"
+        ],
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Непредвиденная ошибка сервера.",
+        "x-error-codes": [
+          "internal_error"
+        ],
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "PermissionCode": {
+        "type": "string",
+        "description": "Зарегистрированный код проверяемого права.",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[a-z][a-z0-9._-]*$"
+      },
+      "RoleCode": {
+        "type": "string",
+        "description": "Устойчивый код роли или канонической обязанности.",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "CreateUserRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "login",
+          "displayName",
+          "password"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "Провайдер локальной записи. При отсутствии используется local.",
+            "enum": [
+              "local"
+            ],
+            "default": "local"
+          },
+          "login": {
+            "type": "string",
+            "description": "Логин пользователя.",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Отображаемое имя.",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "password": {
+            "type": "string",
+            "description": "Начальный локальный пароль.",
+            "minLength": 1,
+            "maxLength": 1024,
+            "format": "password",
+            "writeOnly": true
+          }
+        }
+      },
+      "DeactivateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "Для деактивации указывается false.",
+            "enum": [
+              false
+            ]
+          }
+        }
+      },
+      "GlobalScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Явная глобальная область.",
+            "enum": [
+              "global"
+            ]
+          }
+        }
+      },
+      "DepartmentScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Подразделение и разрешённые вложенные подразделения.",
+            "enum": [
+              "department"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Идентификатор подразделения.",
+            "format": "uuid"
+          }
+        }
+      },
+      "AccessScope": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/GlobalScope"
+          },
+          {
+            "$ref": "#/components/schemas/DepartmentScope"
+          }
+        ]
+      },
+      "RoleAssignment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "roleId",
+          "scope"
+        ],
+        "properties": {
+          "roleId": {
+            "type": "string",
+            "description": "Идентификатор роли.",
+            "format": "uuid"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/AccessScope"
+          }
+        }
+      },
+      "ReplaceAssignmentsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "assignments"
+        ],
+        "properties": {
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleAssignment"
+            },
+            "uniqueItems": true
+          }
+        }
+      },
+      "SetEmployeeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "employeeId"
+        ],
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "description": "Сотрудник Directory либо null для снятия связи.",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "ResetPasswordRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "newPassword"
+        ],
+        "properties": {
+          "newPassword": {
+            "type": "string",
+            "description": "Новый локальный пароль.",
+            "minLength": 1,
+            "maxLength": 1024,
+            "format": "password",
+            "writeOnly": true
+          }
+        }
+      },
+      "AdminUser": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "login",
+          "provider",
+          "displayName",
+          "active",
+          "employeeId",
+          "assignments",
+          "lastLoginAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Идентификатор записи.",
+            "format": "uuid"
+          },
+          "login": {
+            "type": "string",
+            "description": "Логин."
+          },
+          "provider": {
+            "type": "string",
+            "description": "Провайдер."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Отображаемое имя."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Активность записи."
+          },
+          "employeeId": {
+            "type": "string",
+            "description": "Связанный сотрудник либо null.",
+            "format": "uuid",
+            "nullable": true
+          },
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleAssignment"
+            }
+          },
+          "lastLoginAt": {
+            "type": "string",
+            "description": "Последний успешный вход либо null.",
+            "format": "date-time",
+            "pattern": "Z$",
+            "nullable": true
+          }
+        }
+      },
+      "UserPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUser"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "CreateRoleRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "displayName",
+          "permissionCodes"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/RoleCode"
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Отображаемое имя роли.",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "permissionCodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionCode"
+            },
+            "uniqueItems": true
+          }
+        }
+      },
+      "ReplacePermissionsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "permissionCodes"
+        ],
+        "properties": {
+          "permissionCodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionCode"
+            },
+            "uniqueItems": true
+          }
+        }
+      },
+      "AdminRole": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "code",
+          "displayName",
+          "active",
+          "permissionCodes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Идентификатор роли.",
+            "format": "uuid"
+          },
+          "code": {
+            "$ref": "#/components/schemas/RoleCode"
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Отображаемое имя роли."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Активность роли."
+          },
+          "permissionCodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionCode"
+            },
+            "uniqueItems": true
+          }
+        }
+      },
+      "RolePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminRole"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "Permission": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "displayName"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/PermissionCode"
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Название зарегистрированного права."
+          }
+        }
+      },
+      "PermissionCatalog": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            }
+          }
+        }
+      },
+      "DirectoryEmployee": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "displayName",
+          "departmentId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Идентификатор сотрудника.",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Имя сотрудника."
+          },
+          "departmentId": {
+            "type": "string",
+            "description": "Подразделение сотрудника.",
+            "format": "uuid"
+          }
+        }
+      },
+      "EmployeePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectoryEmployee"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "traceId"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "URI вида проблемы."
+          },
+          "title": {
+            "type": "string",
+            "description": "Краткое название проблемы."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "code": {
+            "type": "string",
+            "description": "Стабильный машинный код ошибки.",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9._-]*$"
+          },
+          "traceId": {
+            "type": "string",
+            "description": "Идентификатор трассировки."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Безопасное пояснение."
+          },
+          "instance": {
+            "type": "string",
+            "description": "Идентификатор запроса."
+          },
+          "conflictingRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleCode"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "uniqueItems": true,
+            "description": "Ровно два канонических кода при role_combination_forbidden. Порядок стабилен."
+          }
+        }
+      },
+      "ValidationProblemDetails": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProblemDetails"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "errors": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "AuditSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "login": {
+            "type": "string",
+            "description": "Логин учётной записи."
+          },
+          "provider": {
+            "type": "string",
+            "description": "Провайдер учётной записи."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Отображаемое имя."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Признак активности."
+          },
+          "employeeId": {
+            "type": "string",
+            "description": "Связанный сотрудник или null.",
+            "format": "uuid",
+            "nullable": true
+          },
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleAssignment"
+            }
+          },
+          "code": {
+            "$ref": "#/components/schemas/RoleCode"
+          },
+          "permissionCodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionCode"
+            },
+            "uniqueItems": true
+          },
+          "passwordChangedAt": {
+            "type": "string",
+            "description": "Время установки пароля в UTC.",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "credentialVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "lockedUntil": {
+            "type": "string",
+            "description": "Время окончания локальной блокировки или null.",
+            "format": "date-time",
+            "pattern": "Z$",
+            "nullable": true
+          },
+          "roleCodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleCode"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "uniqueItems": true
+          },
+          "mode": {
+            "type": "string",
+            "description": "Режим правила.",
+            "enum": [
+              "forbidden",
+              "requires_approval",
+              "allowed"
+            ]
+          },
+          "decisionId": {
+            "type": "string",
+            "description": "Идентификатор отдельного решения."
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "Срок действия утверждения или null.",
+            "format": "date-time",
+            "pattern": "Z$",
+            "nullable": true
+          }
+        },
+        "nullable": true
+      },
+      "AdminAuditEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventId",
+          "occurredAt",
+          "actorKind",
+          "actorId",
+          "action",
+          "targetType",
+          "targetId",
+          "outcome",
+          "traceId",
+          "reasonCode",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "description": "Идентификатор события.",
+            "format": "uuid"
+          },
+          "occurredAt": {
+            "type": "string",
+            "description": "UTC-время операции.",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "actorKind": {
+            "type": "string",
+            "description": "Тип подтверждённого актёра или null.",
+            "enum": [
+              "user",
+              "operator",
+              null
+            ],
+            "nullable": true
+          },
+          "actorId": {
+            "type": "string",
+            "description": "UUID подтверждённого пользователя или устойчивый идентификатор оператора.",
+            "nullable": true
+          },
+          "action": {
+            "type": "string",
+            "description": "Стабильное имя операции.",
+            "enum": [
+              "user.list",
+              "user.get",
+              "user.create",
+              "user.deactivate",
+              "user.assignments.replace",
+              "user.employee.set",
+              "user.password.reset",
+              "role.list",
+              "role.get",
+              "role.create",
+              "role.deactivate",
+              "role.permissions.replace",
+              "permission.list",
+              "role_policy.set",
+              "role_approval.set",
+              "bootstrap.initialize",
+            "audit.list",
+            "directory.employee.list"
+            ]
+          },
+          "targetType": {
+            "type": "string",
+            "description": "Тип ресурса.",
+            "enum": [
+              "user",
+              "role",
+              "permissionCatalog",
+              "rolePolicy",
+              "roleApproval",
+            "auditJournal",
+            "employeeDirectory"
+            ]
+          },
+          "targetId": {
+            "type": "string",
+            "description": "Идентификатор ресурса либо null для коллекции.",
+            "nullable": true
+          },
+          "outcome": {
+            "type": "string",
+            "description": "Исход операции.",
+            "enum": [
+              "succeeded",
+              "rejected"
+            ]
+          },
+          "traceId": {
+            "type": "string",
+            "description": "Идентификатор трассировки."
+          },
+          "reasonCode": {
+            "type": "string",
+            "description": "Машинный код отказа либо null.",
+            "nullable": true
+          },
+          "before": {
+            "$ref": "#/components/schemas/AuditSnapshot"
+          },
+          "after": {
+            "$ref": "#/components/schemas/AuditSnapshot"
+          }
+        }
+      },
+      "AuditPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminAuditEvent"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
+    }
+  }
+}

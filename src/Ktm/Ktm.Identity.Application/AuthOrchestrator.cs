@@ -88,8 +88,12 @@ public sealed class AuthOrchestrator
             var refreshToken = GenerateRefreshToken();
             var refresh = new RefreshTokenRecord(
                 Guid.NewGuid(), user.Id, Guid.NewGuid(), Hash(refreshToken), now, now + _options.RefreshTokenLifetime);
+            if (!await _refreshTokens.CreateAsync(refresh, result.CredentialVersion, cancellationToken))
+            {
+                reason = "inactive_user";
+                break;
+            }
             var access = _accessTokens.Issue(user, now);
-            await _refreshTokens.CreateAsync(refresh, cancellationToken);
             pair = new TokenPair(access.Value, "Bearer", access.ExpiresIn, refreshToken);
             break;
         }

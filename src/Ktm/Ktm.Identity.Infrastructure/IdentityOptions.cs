@@ -162,6 +162,8 @@ public static class IdentityRegistration
             };
         });
         services.AddIdentityApplication();
+        services.AddScoped<IEffectiveAccessReader, EffectiveAccessReader>();
+        services.AddScoped<IAccessAdministration, AccessAdministrationService>();
         services.AddScoped<IUserStore, UserStore>();
         services.AddScoped<IRefreshTokenStore, RefreshTokenStore>();
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();

@@ -9,6 +9,21 @@ namespace Ktm.Identity.Tests;
 public sealed class AuthOrchestratorTests
 {
     [Fact]
+    public async Task Login_WhenCredentialsChangeBeforeSessionCreation_DoesNotIssueTokens()
+    {
+        var harness = new Harness();
+        harness.Tokens.RejectCreation = true;
+        var auth = harness.Create([new Provider("local", IdentityAuthStatus.Success)], ["local"]);
+
+        var result = await auth.LoginAsync("ivan", "password", "trace", CancellationToken.None);
+
+        Assert.Null(result);
+        Assert.Null(harness.Issuer.LastUser);
+        Assert.Null(harness.Tokens.Created);
+        Assert.Contains(harness.Audit.Events, item => item.Type == "login_failure");
+    }
+
+    [Fact]
     public async Task Login_UsesConfiguredOrderAndStopsAtSuccess()
     {
         var harness = new Harness();
@@ -347,12 +362,14 @@ public sealed class AuthOrchestratorTests
         public RefreshTokenRecord? LastRotated { get; private set; }
         public int RotateCalls { get; private set; }
         public int RevokeCalls { get; private set; }
+        public bool RejectCreation { get; set; }
 
-        public Task CreateAsync(RefreshTokenRecord token, CancellationToken cancellationToken)
+        public Task<bool> CreateAsync(RefreshTokenRecord token, long? expectedCredentialVersion, CancellationToken cancellationToken)
         {
+            if (RejectCreation) return Task.FromResult(false);
             Created = token;
             _tokens.Add(Convert.ToHexString(token.TokenHash), (token, false, false));
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
 
         public Task<RefreshRotationResult> RotateAsync(byte[] tokenHash, Guid nextId, byte[] nextHash,

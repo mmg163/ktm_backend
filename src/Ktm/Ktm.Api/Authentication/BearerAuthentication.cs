@@ -1,4 +1,7 @@
 using Ktm.Identity.Infrastructure;
+using Ktm.Identity.Application;
+using Ktm.Api.Access;
+using System.Globalization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 
@@ -32,10 +35,43 @@ internal static class BearerAuthentication
                 };
                 options.Events = new JwtBearerEvents
                 {
+                    OnTokenValidated = async context =>
+                    {
+                        var subject = context.Principal?.FindFirst("sub")?.Value;
+                        var versionClaim = context.Principal?.FindFirst("credential_version")?.Value;
+                        long version = 0;
+                        if (!Guid.TryParse(subject, out var userId) ||
+                            (versionClaim is not null &&
+                             (!long.TryParse(versionClaim, NumberStyles.None, CultureInfo.InvariantCulture, out version) || version < 0)))
+                        {
+                            context.Fail("Invalid session.");
+                            return;
+                        }
+
+                        var users = context.HttpContext.RequestServices.GetRequiredService<IUserStore>();
+                        var user = await users.FindByIdAsync(userId, context.HttpContext.RequestAborted);
+                        if (user is not { Active: true } || user.CredentialVersion != version)
+                        {
+                            context.Fail("Invalid session.");
+                        }
+                    },
                     OnChallenge = async context =>
                     {
                         context.HandleResponse();
-                        await AuthEndpoints.BearerUnauthorized(context.HttpContext).ExecuteAsync(context.HttpContext);
+                        if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<AdminOperation>() is not null)
+                        {
+                            context.Response.Headers.WWWAuthenticate = "Bearer";
+                            await Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized",
+                                extensions: new Dictionary<string, object?>
+                                {
+                                    ["code"] = "unauthorized",
+                                    ["traceId"] = AuthEndpoints.TraceId(context.HttpContext)
+                                }).ExecuteAsync(context.HttpContext);
+                        }
+                        else
+                        {
+                            await AuthEndpoints.BearerUnauthorized(context.HttpContext).ExecuteAsync(context.HttpContext);
+                        }
                     }
                 };
             });

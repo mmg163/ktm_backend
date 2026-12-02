@@ -7,10 +7,17 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
     public DbSet<UserEntity> Users => Set<UserEntity>();
     public DbSet<RefreshTokenEntity> RefreshTokens => Set<RefreshTokenEntity>();
     public DbSet<LocalCredentialEntity> LocalCredentials => Set<LocalCredentialEntity>();
+    public DbSet<AccessRoleEntity> AccessRoles => Set<AccessRoleEntity>();
+    public DbSet<RolePermissionEntity> RolePermissions => Set<RolePermissionEntity>();
+    public DbSet<UserRoleAssignmentEntity> UserRoleAssignments => Set<UserRoleAssignmentEntity>();
+    public DbSet<RoleConflictEntity> RoleConflicts => Set<RoleConflictEntity>();
+    public DbSet<RoleApprovalEntity> RoleApprovals => Set<RoleApprovalEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("ktm");
+        AccessModel.Configure(modelBuilder);
+        AuditModel.Configure(modelBuilder);
         modelBuilder.Entity<UserEntity>(entity =>
         {
             entity.ToTable("users");
@@ -23,6 +30,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             entity.Property(user => user.Groups).HasColumnName("groups");
             entity.Property(user => user.EmployeeId).HasColumnName("employee_id");
             entity.Property(user => user.Active).HasColumnName("active");
+            entity.Property(user => user.CredentialVersion).HasColumnName("credential_version");
             entity.Property(user => user.LastLoginAt).HasColumnName("last_login_at").HasColumnType("timestamp without time zone");
             entity.HasIndex(user => new { user.Provider, user.ExternalId }).IsUnique();
             entity.HasIndex(user => new { user.Provider, user.Login }).IsUnique();
@@ -73,6 +81,7 @@ public sealed class UserEntity
     public string[] Groups { get; set; } = [];
     public Guid? EmployeeId { get; set; }
     public bool Active { get; set; }
+    public long CredentialVersion { get; set; }
     public DateTime? LastLoginAt { get; set; }
 }
 

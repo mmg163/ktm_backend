@@ -250,15 +250,22 @@ public sealed class AuthenticationTests(IdentityFixture fixture) : IClassFixture
         await using var connection = new NpgsqlConnection(fixture.AppConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand("""
-            SELECT count(*) FROM pg_locks
-            WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1
-              AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-              AND classid::bigint = ((hashtextextended(@family, 0) >> 32) & 4294967295)
-              AND objid::bigint = (hashtextextended(@family, 0) & 4294967295)
+            SELECT EXISTS (
+                SELECT 1 FROM pg_locks AS family_waiter
+                WHERE family_waiter.locktype = 'advisory' AND NOT family_waiter.granted
+                  AND family_waiter.objsubid = 1
+                  AND family_waiter.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                  AND family_waiter.classid::bigint = ((hashtextextended(@family, 0) >> 32) & 4294967295)
+                  AND family_waiter.objid::bigint = (hashtextextended(@family, 0) & 4294967295)
+                  AND EXISTS (
+                      SELECT 1 FROM pg_stat_activity AS user_waiter
+                      WHERE family_waiter.pid = ANY(pg_blocking_pids(user_waiter.pid))
+                  )
+            )
             """, connection);
         command.Parameters.AddWithValue("family", familyId.ToString("D"));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        while ((long)(await command.ExecuteScalarAsync(timeout.Token))! < 2)
+        while (!(bool)(await command.ExecuteScalarAsync(timeout.Token))!)
         {
             await Task.Delay(50, timeout.Token);
         }

@@ -37,7 +37,7 @@ internal sealed class UserStore(IdentityDbContext db) : IUserStore
 
     internal static IdentityUser Map(UserEntity user) => new(user.Id, user.Login, user.Provider,
         user.ExternalId, user.DisplayName, user.Groups, user.EmployeeId, user.Active,
-        user.LastLoginAt is { } lastLogin ? IdentityTime.FromDatabase(lastLogin) : null);
+        user.LastLoginAt is { } lastLogin ? IdentityTime.FromDatabase(lastLogin) : null, user.CredentialVersion);
 }
 
 internal static class IdentityTime
@@ -48,8 +48,15 @@ internal static class IdentityTime
 
 internal sealed class RefreshTokenStore(IdentityDbContext db) : IRefreshTokenStore
 {
-    public async Task CreateAsync(RefreshTokenRecord token, CancellationToken cancellationToken)
+    public async Task<bool> CreateAsync(RefreshTokenRecord token, long? expectedCredentialVersion, CancellationToken cancellationToken)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var user = await LockUserAsync(token.UserId, cancellationToken);
+        if (user is not { Active: true } ||
+            (expectedCredentialVersion is not null && user.CredentialVersion != expectedCredentialVersion))
+        {
+            return false;
+        }
         db.RefreshTokens.Add(new RefreshTokenEntity
         {
             Id = token.Id,
@@ -60,19 +67,21 @@ internal sealed class RefreshTokenStore(IdentityDbContext db) : IRefreshTokenSto
             ExpiresAt = IdentityTime.ToDatabase(token.ExpiresAt)
         });
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     public async Task<RefreshRotationResult> RotateAsync(byte[] tokenHash, Guid nextId, byte[] nextHash,
         DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
-        var token = await FindAndLockAsync(tokenHash, cancellationToken);
+        var (token, user) = await FindAndLockAsync(tokenHash, cancellationToken);
         if (token is null)
         {
             return new RefreshRotationResult(RefreshRotationStatus.Invalid);
         }
 
-        var user = await db.Users.AsNoTracking().SingleAsync(value => value.Id == token.UserId, cancellationToken);
+        if (user is null) return new RefreshRotationResult(RefreshRotationStatus.Invalid);
         var timestamp = IdentityTime.ToDatabase(now);
         if (token.ReplacedById is not null || token.RevokedAt is not null)
         {
@@ -106,30 +115,37 @@ internal sealed class RefreshTokenStore(IdentityDbContext db) : IRefreshTokenSto
         CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
-        var token = await FindAndLockAsync(tokenHash, cancellationToken);
+        var (token, user) = await FindAndLockAsync(tokenHash, cancellationToken);
         if (token is null)
         {
             return new RefreshLogoutResult();
         }
 
-        var user = await db.Users.AsNoTracking().SingleAsync(value => value.Id == token.UserId, cancellationToken);
         await RevokeAsync(token.FamilyId, IdentityTime.ToDatabase(now), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new RefreshLogoutResult(UserStore.Map(user));
+        return new RefreshLogoutResult(user is null ? null : UserStore.Map(user));
     }
 
-    private async Task<RefreshTokenEntity?> FindAndLockAsync(byte[] hash, CancellationToken cancellationToken)
+    private async Task<(RefreshTokenEntity? Token, UserEntity? User)> FindAndLockAsync(byte[] hash, CancellationToken cancellationToken)
     {
-        var familyId = await db.RefreshTokens.AsNoTracking().Where(token => token.TokenHash == hash)
-            .Select(token => (Guid?)token.FamilyId).SingleOrDefaultAsync(cancellationToken);
-        if (familyId is null)
+        var location = await db.RefreshTokens.AsNoTracking().Where(token => token.TokenHash == hash)
+            .Select(token => new { token.UserId, token.FamilyId }).SingleOrDefaultAsync(cancellationToken);
+        if (location is null)
         {
-            return null;
+            return (null, null);
         }
 
-        var familyKey = familyId.Value.ToString("D");
+        var user = await LockUserAsync(location.UserId, cancellationToken);
+        var familyKey = location.FamilyId.ToString("D");
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({familyKey}, 0))", cancellationToken);
-        return await db.RefreshTokens.AsNoTracking().SingleOrDefaultAsync(token => token.TokenHash == hash, cancellationToken);
+        var token = await db.RefreshTokens.AsNoTracking().SingleOrDefaultAsync(value => value.TokenHash == hash, cancellationToken);
+        return (token, user);
+    }
+
+    private async Task<UserEntity?> LockUserAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM ktm.users WHERE id = {userId} FOR UPDATE", cancellationToken);
+        return await db.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Id == userId, cancellationToken);
     }
 
     private Task<int> RevokeAsync(Guid familyId, DateTime timestamp, CancellationToken cancellationToken) =>

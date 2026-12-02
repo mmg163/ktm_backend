@@ -22,7 +22,7 @@ public sealed class LocalIdentityProvider(
     {
         var now = IdentityTime.ToDatabase(timeProvider.GetUtcNow());
 
-        var userEntity = await dbContext.Users
+        var userEntity = await dbContext.Users.AsNoTracking()
             .FirstOrDefaultAsync(u => u.Provider == "local" && u.Login == login, cancellationToken);
 
         if (userEntity is null)
@@ -30,6 +30,17 @@ public sealed class LocalIdentityProvider(
             await auditSink.WriteAsync(new IdentityAuditEvent(
                 "login_failure", timeProvider.GetUtcNow(), null, login, "local", "account_not_found", null), cancellationToken);
             return new IdentityAuthResult(IdentityAuthStatus.AccountNotFound);
+        }
+
+        await using var transaction = dbContext.Database.IsRelational()
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        if (transaction is not null)
+        {
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT id FROM ktm.users WHERE id = {userEntity.Id} FOR UPDATE", cancellationToken);
+            userEntity = await dbContext.Users.AsNoTracking()
+                .SingleAsync(user => user.Id == userEntity.Id, cancellationToken);
         }
 
         var creds = await dbContext.Set<LocalCredentialEntity>()
@@ -55,7 +66,6 @@ public sealed class LocalIdentityProvider(
         {
             creds.LockedUntil = null;
             creds.FailedAttempts = 0;
-            await dbContext.SaveChangesAsync(cancellationToken);
         }
 
         // Verify password
@@ -73,6 +83,8 @@ public sealed class LocalIdentityProvider(
 
             await dbContext.SaveChangesAsync(cancellationToken);
 
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+
             await auditSink.WriteAsync(new IdentityAuditEvent(
                 "login_failure", timeProvider.GetUtcNow(), userEntity.Id, login, "local", "invalid_credentials", null), cancellationToken);
             return new IdentityAuthResult(IdentityAuthStatus.InvalidCredentials);
@@ -86,11 +98,14 @@ public sealed class LocalIdentityProvider(
             await dbContext.SaveChangesAsync(cancellationToken);
         }
 
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+
         return new IdentityAuthResult(
             IdentityAuthStatus.Success,
             userEntity.ExternalId,
             userEntity.DisplayName,
-            userEntity.Groups);
+            userEntity.Groups,
+            userEntity.CredentialVersion);
     }
 
     public static byte[] GenerateSalt()
