@@ -248,8 +248,8 @@
       "post": {
         "tags": ["auth"],
         "summary": "Сменить собственный локальный пароль",
-        "description": "Доступен с действующим access JWT при обязательной смене пароля. После успешной смены старые сессии отзываются. Для продолжения клиент выполняет вход с новым паролем.",
-        "operationId": "changePassword",
+        "description": "Доступен локальному пользователю с действующим access JWT, в том числе в режиме обязательной смены. После успеха сервер отзывает прежние сессии. Для продолжения клиент входит с новым паролем.",
+        "operationId": "ChangePassword",
         "security": [{ "bearerAuth": [] }],
         "requestBody": {
           "required": true,
@@ -267,6 +267,7 @@
           },
           "401": {
             "description": "Неверный текущий пароль или недействующий access JWT",
+            "headers": { "WWW-Authenticate": { "schema": { "type": "string", "enum": ["Bearer"] } } },
             "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
           },
           "403": {
@@ -303,7 +304,7 @@
         "required": ["currentPassword", "newPassword"],
         "properties": {
           "currentPassword": { "type": "string", "format": "password", "minLength": 1, "maxLength": 1024, "writeOnly": true },
-          "newPassword": { "type": "string", "format": "password", "maxLength": 1024, "writeOnly": true, "description": "Минимальная длина по умолчанию 8 символов. Пароль отличается от логина без учёта регистра." }
+          "newPassword": { "type": "string", "format": "password", "minLength": 1, "maxLength": 1024, "writeOnly": true, "description": "Минимальная длина по умолчанию 8 символов. Пароль отличается от логина без учёта регистра." }
         }
       },
       "IdentityRole": {
@@ -314,7 +315,7 @@
       "AccessScope": {
         "type": "object",
         "nullable": true,
-        "description": "Для self возвращается employeeId. Для departments возвращаются корни departmentIds и includeDescendants=true. Для all возвращается kind. Legacy-аккаунт без основной роли получает null.",
+        "description": "Для self возвращается employeeId. Значение null означает отсутствие доступа к объектам. Для departments возвращаются UUID корней в departmentIds и includeDescendants=true. Пустой departmentIds соответствует пустой области. Для all возвращается только kind. Legacy-аккаунт без основной роли получает null.",
         "required": ["kind"],
         "properties": {
           "kind": { "type": "string", "enum": ["self", "departments", "all"] },
