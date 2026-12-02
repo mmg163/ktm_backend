@@ -3,15 +3,15 @@
   "info": {
     "title": "KTM Users API",
     "version": "v1",
-    "description": "Администрирование локальных учётных записей и их основных ролей BE-01 по ADR-0011. Совместимый административный API AUTH-05 описан в auth-admin.openapi.json."
+    "description": "Администрирование локальных учётных записей и их основных ролей BE-01 по ADR-0011. Каждая операция требует действующего основного назначения admin и соответствующего глобального права AUTH-05. Совместимый административный API описан в auth-admin.openapi.json."
   },
   "tags": [{ "name": "users" }],
-  "security": [{ "bearerAuth": [] }],
+  "security": [{ "Bearer": [] }],
   "paths": {
     "/api/v1/users": {
       "get": {
         "tags": ["users"],
-        "operationId": "listUsers",
+        "operationId": "ListUsers",
         "summary": "Получить страницу локальных пользователей",
         "x-required-policy": "AdminOnly",
         "parameters": [
@@ -28,14 +28,15 @@
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" }
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/AuditUnavailable" }
         }
       },
       "post": {
         "tags": ["users"],
-        "operationId": "createUser",
+        "operationId": "CreateUser",
         "summary": "Создать локальную учётную запись",
-        "description": "При отсутствии password сервер генерирует временный пароль, возвращает его один раз и включает обязательную смену.",
+        "description": "При отсутствии password или явном null сервер генерирует временный пароль, возвращает его один раз и включает обязательную смену. При заданном пароле поле temporaryPassword отсутствует, mustChangePassword=false.",
         "x-required-policy": "AdminOnly",
         "requestBody": {
           "required": true,
@@ -56,7 +57,8 @@
           "409": {
             "description": "Локальный логин занят без учёта регистра",
             "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/ProblemDetails" } } }
-          }
+          },
+          "503": { "$ref": "#/components/responses/AuditUnavailable" }
         }
       }
     },
@@ -64,9 +66,9 @@
       "parameters": [{ "$ref": "#/components/parameters/UserId" }],
       "patch": {
         "tags": ["users"],
-        "operationId": "updateUser",
+        "operationId": "UpdateUser",
         "summary": "Изменить локальную учётную запись",
-        "description": "Отсутствующее поле сохраняет значение. Явное employeeId=null снимает привязку. Смена роли и деактивация отзывают refresh-семейства в той же транзакции.",
+        "description": "Отсутствующее поле сохраняет значение. Явное employeeId=null снимает привязку. Явное null в name, role или active даёт 400. Смена роли и деактивация отзывают refresh-семейства в той же транзакции.",
         "x-required-policy": "AdminOnly",
         "requestBody": {
           "required": true,
@@ -84,7 +86,8 @@
           "409": {
             "description": "Самодеактивация, понижение собственной роли, потеря последнего активного администратора или конфликт обязанностей",
             "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/ProblemDetails" } } }
-          }
+          },
+          "503": { "$ref": "#/components/responses/AuditUnavailable" }
         }
       }
     },
@@ -92,7 +95,7 @@
       "parameters": [{ "$ref": "#/components/parameters/UserId" }],
       "post": {
         "tags": ["users"],
-        "operationId": "resetUserPassword",
+        "operationId": "ResetUserPassword",
         "summary": "Заменить пароль временным",
         "description": "Генерирует новый временный пароль, включает обязательную смену, снимает блокировку и отзывает старые сессии.",
         "x-required-policy": "AdminOnly",
@@ -104,14 +107,15 @@
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/AuditUnavailable" }
         }
       }
     }
   },
   "components": {
     "securitySchemes": {
-      "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
+      "Bearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
     },
     "parameters": {
       "UserId": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
@@ -123,14 +127,19 @@
       },
       "Unauthorized": {
         "description": "Требуется действующий Bearer JWT",
+        "headers": { "WWW-Authenticate": { "schema": { "type": "string", "enum": ["Bearer"] } } },
         "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/ProblemDetails" } } }
       },
       "Forbidden": {
-        "description": "Доступ запрещён политикой или требуется сменить временный пароль",
+        "description": "Доступ запрещён политикой или проверкой полномочий. При обязательной смене пароля type=/problems/password-change-required.",
         "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/ProblemDetails" } } }
       },
       "NotFound": {
         "description": "Локальная учётная запись отсутствует",
+        "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/ProblemDetails" } } }
+      },
+      "AuditUnavailable": {
+        "description": "Аудит операции недоступен. Изменения не сохранены.",
         "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/ProblemDetails" } } }
       }
     },
@@ -146,7 +155,7 @@
           "role": { "$ref": "auth.openapi.json#/components/schemas/IdentityRole" },
           "employeeId": { "type": "string", "format": "uuid", "nullable": true },
           "active": { "type": "boolean" },
-          "lastLoginAt": { "type": "string", "format": "date-time", "nullable": true },
+          "lastLoginAt": { "type": "string", "format": "date-time", "nullable": true, "description": "Последний вход в UTC с суффиксом Z." },
           "mustChangePassword": { "type": "boolean" }
         }
       },
@@ -168,7 +177,7 @@
           "name": { "type": "string", "minLength": 1, "maxLength": 200 },
           "role": { "$ref": "#/components/schemas/UserRole" },
           "employeeId": { "type": "string", "format": "uuid", "nullable": true },
-          "password": { "type": "string", "format": "password", "maxLength": 1024, "writeOnly": true, "description": "Минимум 8 символов по умолчанию. При отсутствии генерируется временный пароль." }
+          "password": { "type": "string", "format": "password", "nullable": true, "maxLength": 1024, "writeOnly": true, "description": "Минимум 8 символов по умолчанию. При отсутствии или null генерируется временный пароль." }
         }
       },
       "UpdateUserRequest": {

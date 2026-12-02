@@ -392,10 +392,9 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Итоговое состояние нарушает конфликтную пару или инвариант последнего администратора.",
+            "description": "Сотрудник уже связан с другой учётной записью.",
             "x-error-codes": [
-              "role_combination_forbidden",
-              "last_administrator"
+              "employee_already_linked"
             ],
             "content": {
               "application/problem+json": {

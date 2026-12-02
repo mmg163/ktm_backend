@@ -141,3 +141,7 @@ _NCrunch*
 # Секреты развёртывания Data Saver (Docker secrets)
 deploy/data-saver/secrets/
 **/secrets/
+
+# Real Directory exports contain personal data.
+/db/seed/**/employees.csv
+/db/seed/**/pilot.csv

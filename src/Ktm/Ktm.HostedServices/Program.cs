@@ -1,4 +1,5 @@
 using Ktm.Binding.Infrastructure;
+using Ktm.Directory.Infrastructure;
 using Ktm.HostedServices;
 using Ktm.HostedServices.Admin;
 using Ktm.HostedServices.Health;
@@ -53,6 +54,13 @@ static void AddCoreWorkers(IServiceCollection services, IConfiguration configura
     {
         services.AddModuleDatabase<BindingDbContext>(configuration, "Ktm:Binding:Postgres");
         services.AddHostedService<BindingService>();
+    }
+    if (configuration.GetValue<bool>("HostedServices:Directory:Enabled"))
+    {
+        services.AddModuleDatabase<DirectoryDbContext>(configuration, "Ktm:Directory:Postgres");
+        services.AddDirectoryServices(options => configuration.GetSection("Directory:DefaultSchedule").Bind(options));
+        services.AddSkudDirectoryLinker(configuration);
+        services.AddHostedService<SkudDirectoryWorker>();
     }
     if (configuration.GetValue<bool>("HostedServices:Interpretation:Enabled"))
     {

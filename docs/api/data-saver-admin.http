@@ -6,6 +6,7 @@
 @jobId = 00000000-0000-0000-0000-000000000000
 @adminToken = <accessToken администратора>
 @executiveToken = <accessToken исполнительного директора>
+@temporaryAdminToken = <accessToken администратора после входа с временным паролем>
 
 ### Разделы admin-области
 GET {{baseUrl}}/admin/v1/sections
@@ -57,6 +58,10 @@ GET {{baseUrl}}/admin/v1/reprocessing/jobs
 ### Список под executive → 403
 GET {{baseUrl}}/admin/v1/reprocessing/jobs
 Authorization: Bearer {{executiveToken}}
+
+### Список под admin с временным паролем → 403 /problems/password-change-required
+GET {{baseUrl}}/admin/v1/reprocessing/jobs
+Authorization: Bearer {{temporaryAdminToken}}
 
 ### Документ OpenAPI и Swagger UI (SwaggerEnabled=true)
 GET {{baseUrl}}/admin/openapi/v1.json

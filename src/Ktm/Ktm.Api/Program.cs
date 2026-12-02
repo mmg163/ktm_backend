@@ -5,10 +5,14 @@ using Ktm.Identity.Infrastructure;
 using Ktm.HostedServices;
 using Ktm.Api.Authentication;
 using Ktm.Api.Access;
+using Ktm.Api;
+using Ktm.Directory.Infrastructure.Import;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.OpenApi;
 
-var builder = WebApplication.CreateBuilder(args);
+var directoryImport = args.FirstOrDefault() == "import-directory";
+var directoryLink = args.FirstOrDefault() == "--link-skud";
+var builder = WebApplication.CreateBuilder(directoryImport || directoryLink ? [] : args);
 
 // Фиксированное смещение используется только для местных календарных дат.
 builder.Services.AddOptions<TimeOptions>()
@@ -41,7 +45,7 @@ builder.Services.AddOpenApi(options =>
     {
         var metadata = context.Description.ActionDescriptor.EndpointMetadata;
         var adminOperation = metadata.OfType<AdminOperation>().FirstOrDefault();
-        if (adminOperation?.Action is "audit.list" or "directory.employee.list" && operation.Parameters is not null)
+        if (adminOperation?.Action is "audit.list" or "directory.employee.list" or "user.list" && operation.Parameters is not null)
         {
             foreach (var parameter in operation.Parameters)
             {
@@ -71,6 +75,8 @@ if (builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
 {
     builder.Services.AddModuleDatabase<DirectoryDbContext>(builder.Configuration, "Ktm:Api:Postgres");
     builder.Services.AddDirectoryServices(options => builder.Configuration.GetSection("Directory:DefaultSchedule").Bind(options));
+    builder.Services.AddScoped<DirectoryImportService>();
+    builder.Services.AddSkudDirectoryLinker(builder.Configuration);
     builder.Services.AddModuleDatabase<IdentityDbContext>(builder.Configuration, "Ktm:Api:Postgres");
 }
 
@@ -92,6 +98,26 @@ var app = builder.Build();
 if (args.Length > 0 && args[0] == "access-policy")
 {
     await AccessPolicyOperator.RunAsync(app.Services, args, CancellationToken.None);
+    return;
+}
+
+if (args.Length == 1 && args[0] == "seed-identity")
+{
+    if (!identityEnabled) throw new InvalidOperationException("The seed-identity command requires Identity:Providers=local.");
+    await app.Services.GetRequiredService<LocalAdminSeedService>().SeedIdentityAsync(CancellationToken.None);
+    await app.Services.GetRequiredService<LocalDemoSeedService>().SeedIdentityAsync(CancellationToken.None);
+    return;
+}
+
+if (directoryImport || directoryLink)
+{
+    if (!builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
+        throw new InvalidOperationException("Ktm:Api:Postgres is required for Directory operations.");
+
+    if (directoryImport)
+        await DirectoryOperator.RunImportAsync(app.Services, app.Configuration, args, CancellationToken.None);
+    else
+        await DirectoryOperator.RunLinkAsync(app.Services, app.Configuration, app.Environment, args, CancellationToken.None);
     return;
 }
 
@@ -142,6 +168,7 @@ if (identityEnabled)
     app.MapAdminEndpoints();
     app.MapUsersEndpoints();
     app.MapDirectoryAndAuditEndpoints();
+    app.MapOrgDirectoryEndpoints();
     app.MapEmployeeEndpoints();
 }
 

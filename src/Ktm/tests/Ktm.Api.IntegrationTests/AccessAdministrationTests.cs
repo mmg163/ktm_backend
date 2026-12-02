@@ -139,6 +139,9 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
             {
                 using var update = await admin.PatchAsJsonAsync($"/api/v1/users/{userId}", new { role = "manager", employeeId = (Guid?)null });
                 await AssertStatusAsync(HttpStatusCode.OK, update);
+                var updated = await update.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.EndsWith("Z", updated.GetProperty("lastLoginAt").GetString());
+                Assert.Equal(me.GetProperty("lastLoginAt").GetString(), updated.GetProperty("lastLoginAt").GetString());
                 using var oldRefresh = await user.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = refresh });
                 await AssertStatusAsync(HttpStatusCode.Unauthorized, oldRefresh);
             }
@@ -149,7 +152,8 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
         await AssertStatusAsync(HttpStatusCode.Conflict, duplicate);
         var page = await admin.GetFromJsonAsync<JsonElement>("/api/v1/users?q=BE01&active=true&role=manager&pageSize=1");
         Assert.Equal(2, page.GetProperty("total").GetInt32());
-        Assert.Single(page.GetProperty("items").EnumerateArray());
+        var listed = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.EndsWith("Z", listed.GetProperty("lastLoginAt").GetString());
         Assert.DoesNotContain("temporaryPassword", page.GetRawText(), StringComparison.Ordinal);
 
         var adminId = (await admin.GetFromJsonAsync<JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid();
@@ -172,6 +176,21 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
         await AssertStatusAsync(HttpStatusCode.Conflict, removeLastPrimary);
         Assert.Equal("last_administrator",
             (await removeLastPrimary.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        string[] allAdminPermissions =
+            ["identity.admin.read", "identity.admin.users.manage", "identity.admin.roles.manage", "identity.admin.password.reset"];
+        using var customRole = await admin.PostAsJsonAsync("/api/v1/admin/roles",
+            new { code = "legacy-admin-grants", displayName = "Legacy Admin Grants", permissionCodes = allAdminPermissions });
+        await AssertStatusAsync(HttpStatusCode.Created, customRole);
+        var customRoleId = (await customRole.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var grantCustom = await admin.PutAsJsonAsync($"/api/v1/admin/users/{legacyId}/role-assignments",
+            new { assignments = new[] { new { roleId = customRoleId, scope = new { kind = "global" } } } });
+        await AssertStatusAsync(HttpStatusCode.OK, grantCustom);
+        using var removePrimaryGrants = await legacyClient.PutAsJsonAsync($"/api/v1/admin/roles/{roleId}/permissions",
+            new { permissionCodes = allAdminPermissions.Where(permission => permission != "identity.admin.users.manage") });
+        await AssertStatusAsync(HttpStatusCode.Conflict, removePrimaryGrants);
+        Assert.Equal("last_administrator",
+            (await removePrimaryGrants.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
     [Fact]
@@ -205,6 +224,15 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
         await AssertStatusAsync(HttpStatusCode.OK, assign);
         using var employee = await admin.PutAsJsonAsync($"/api/v1/admin/users/{user}/employee", new { employeeId = firstEmployee });
         await AssertStatusAsync(HttpStatusCode.OK, employee);
+
+        using var duplicateTarget = await admin.PostAsJsonAsync("/api/v1/admin/users", new { login = "worker2", displayName = "Other worker", password = Password });
+        await AssertStatusAsync(HttpStatusCode.Created, duplicateTarget);
+        var duplicateUserId = (await duplicateTarget.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var duplicate = await admin.PutAsJsonAsync($"/api/v1/admin/users/{duplicateUserId}/employee", new { employeeId = firstEmployee });
+        await AssertStatusAsync(HttpStatusCode.Conflict, duplicate);
+        Assert.Equal("employee_already_linked", (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        using var unknown = await admin.PutAsJsonAsync($"/api/v1/admin/users/{duplicateUserId}/employee", new { employeeId = Guid.NewGuid() });
+        await AssertStatusAsync(HttpStatusCode.NotFound, unknown);
 
         using var worker = factory.CreateClient();
         await LoginAsync(worker, "worker", Password);
@@ -255,6 +283,9 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
     {
         using var developmentFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development"));
         using var client = developmentFactory.CreateClient();
+        using var anonymous = await client.GetAsync("/openapi/v1.json");
+        await AssertStatusAsync(HttpStatusCode.Unauthorized, anonymous);
+        await LoginAsync(client, "admin", Password);
         using var response = await client.GetAsync("/openapi/v1.json");
         await AssertStatusAsync(HttpStatusCode.OK, response);
         var paths = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("paths");
