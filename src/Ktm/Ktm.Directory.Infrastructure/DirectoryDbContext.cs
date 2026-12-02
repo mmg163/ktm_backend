@@ -6,10 +6,12 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
 {
     public DbSet<DepartmentEntity> Departments => Set<DepartmentEntity>();
     public DbSet<EmployeeEntity> Employees => Set<EmployeeEntity>();
+    public DbSet<EmployeeProfileEntity> EmployeeProfiles => Set<EmployeeProfileEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("ktm");
+        modelBuilder.ApplyConfiguration(new EmployeeProfileConfiguration());
         modelBuilder.Entity<DepartmentEntity>(entity =>
         {
             entity.ToTable("departments");
@@ -26,6 +28,12 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
             entity.Property(item => item.Id).HasColumnName("id");
             entity.Property(item => item.DepartmentId).HasColumnName("department_id");
             entity.Property(item => item.DisplayName).HasColumnName("display_name");
+            entity.Property(item => item.DuplicateOf).HasColumnName("duplicate_of");
+            entity.Property(item => item.ArchiveReason).HasColumnName("archive_reason");
+            entity.HasOne<EmployeeEntity>().WithMany().HasForeignKey(item => item.DuplicateOf)
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasIndex(item => item.DuplicateOf).HasDatabaseName("ix_employees_duplicate_of")
+                .HasFilter("duplicate_of IS NOT NULL");
             entity.HasIndex(item => new { item.DepartmentId, item.Id });
         });
     }
@@ -43,4 +51,6 @@ public sealed class EmployeeEntity
     public Guid Id { get; set; }
     public Guid DepartmentId { get; set; }
     public string DisplayName { get; set; } = "";
+    public Guid? DuplicateOf { get; set; }
+    public string? ArchiveReason { get; set; }
 }

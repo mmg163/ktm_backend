@@ -65,6 +65,7 @@ builder.Services.AddOpenApi(options =>
 });
 builder.Services.AddProblemDetails();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.AddEmployeeRating();
 if (builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
 {
     builder.Services.AddModuleDatabase<DirectoryDbContext>(builder.Configuration, "Ktm:Api:Postgres");

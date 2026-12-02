@@ -1,0 +1,1835 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "KTM Employees API",
+    "version": "1.0",
+    "description": "Поиск, цифровой профиль, кадровые изменения и история идентификаторов."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5143"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Employees"
+    }
+  ],
+  "paths": {
+    "/api/v1/employees/search": {
+      "get": {
+        "operationId": "SearchEmployees",
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Поиск сотрудников",
+        "x-required-policy": "EmployeeSearch",
+        "responses": {
+          "200": {
+            "description": "Отфильтрованный список",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeSearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 2
+            },
+            "description": "ФИО, табельный, названия подразделения и предков, роль или должность"
+          },
+          {
+            "name": "departmentIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "description": "Повтор UUID, объединение поддеревьев",
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "jobRoleId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Должностная роль"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "active",
+                "archived"
+              ],
+              "default": "active"
+            },
+            "description": "Категория занятости"
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d",
+                "90d",
+                "custom"
+              ],
+              "default": "7d"
+            },
+            "description": "Период оценки"
+          },
+          {
+            "name": "dateFrom",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Начало custom"
+          },
+          {
+            "name": "dateTo",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Конец custom"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fullName",
+                "department",
+                "jobRole",
+                "rating",
+                "ratingChange"
+              ],
+              "default": "fullName"
+            },
+            "description": "Поле сортировки"
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "asc"
+            },
+            "description": "Направление"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "description": "Номер страницы"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 20,
+              "maximum": 200
+            },
+            "description": "Размер страницы"
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Вернуть одну логическую страницу до 1000 строк"
+          },
+          {
+            "name": "pilotOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Только пилотная группа"
+          }
+        ]
+      }
+    },
+    "/api/v1/employees": {
+      "post": {
+        "operationId": "CreateEmployee",
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Создать профиль",
+        "x-required-policy": "EmployeeWrite",
+        "responses": {
+          "201": {
+            "description": "Созданная карточка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeCard"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                },
+                "description": "Путь карточки"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmployeeCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/employees/{employee_id}": {
+      "parameters": [
+        {
+          "name": "employee_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "GetEmployee",
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Открыть карточку сотрудника",
+        "x-required-policy": "EmployeeRead",
+        "responses": {
+          "200": {
+            "description": "Карточка сотрудника",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "PatchEmployee",
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Обновить поля профиля",
+        "x-required-policy": "EmployeeWrite",
+        "responses": {
+          "200": {
+            "description": "Карточка сотрудника",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "description": "Неуказанные поля сохраняются. Null очищает допустимые поля. isPilot изменяет администратор.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmployeePatch"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/employees/{employee_id}/identifiers": {
+      "parameters": [
+        {
+          "name": "employee_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "SetEmployeeIdentifier",
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Установить актуальный внешний идентификатор",
+        "x-required-policy": "EmployeeWrite",
+        "responses": {
+          "200": {
+            "description": "Карточка сотрудника",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentifierInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/employees/{employee_id}/identifiers/{identifierId}": {
+      "parameters": [
+        {
+          "name": "employee_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "identifierId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "CloseEmployeeIdentifier",
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Закрыть идентификатор с сохранением истории",
+        "x-required-policy": "EmployeeWrite",
+        "responses": {
+          "200": {
+            "description": "Карточка сотрудника",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        }
+      }
+    },
+    "/api/v1/employees/{employee_id}/archive": {
+      "parameters": [
+        {
+          "name": "employee_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "ArchiveEmployee",
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Архивировать сотрудника",
+        "x-required-policy": "EmployeeWrite",
+        "responses": {
+          "200": {
+            "description": "Карточка сотрудника",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/employees/{employee_id}/restore": {
+      "parameters": [
+        {
+          "name": "employee_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "RestoreEmployee",
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Восстановить сотрудника",
+        "x-required-policy": "AdminOnly",
+        "responses": {
+          "200": {
+            "description": "Карточка сотрудника",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        }
+      }
+    },
+    "/api/v1/employees/duplicates": {
+      "get": {
+        "operationId": "ListEmployeeDuplicates",
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Открыть список возможных дублей",
+        "x-required-policy": "EmployeeWrite",
+        "responses": {
+          "200": {
+            "description": "Группы и предлагаемые основные записи",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateGroups"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        }
+      }
+    },
+    "/api/v1/employees/{employee_id}/mark-duplicate": {
+      "parameters": [
+        {
+          "name": "employee_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "MarkEmployeeDuplicate",
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Пометить дубль, перенести активные идентификаторы",
+        "x-required-policy": "AdminOnly",
+        "responses": {
+          "200": {
+            "description": "Карточка сотрудника",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkDuplicateRequest"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateCandidate"
+            }
+          },
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "traceId"
+        ]
+      },
+      "NamedEntity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "Profile": {
+        "type": "object",
+        "properties": {
+          "hireDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "workEmail": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true,
+            "format": "email"
+          },
+          "workPhone": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true
+          },
+          "workplace": {
+            "type": "string",
+            "maxLength": 200,
+            "nullable": true
+          },
+          "supervisorEmployeeId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "nullable": true
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "hireDate",
+          "workEmail",
+          "workPhone",
+          "workplace",
+          "supervisorEmployeeId",
+          "extra"
+        ]
+      },
+      "ProfileInput": {
+        "type": "object",
+        "properties": {
+          "hireDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "workEmail": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true,
+            "format": "email"
+          },
+          "workPhone": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true
+          },
+          "workplace": {
+            "type": "string",
+            "maxLength": 200,
+            "nullable": true
+          },
+          "supervisorEmployeeId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "nullable": true
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "IdentifierInput": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "skud",
+              "cv",
+              "1c-do",
+              "isecure"
+            ]
+          },
+          "externalId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "source",
+          "externalId"
+        ]
+      },
+      "DuplicateCandidate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "tabNumber": {
+            "type": "string",
+            "maxLength": 20,
+            "nullable": true
+          },
+          "department": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NamedEntity"
+                }
+              },
+              "pathText": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "path",
+              "pathText"
+            ],
+            "nullable": true
+          },
+          "isPilot": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "fullName",
+          "tabNumber",
+          "department",
+          "isPilot"
+        ]
+      },
+      "EmployeeIdentifier": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "skud",
+              "cv",
+              "1c-do",
+              "isecure"
+            ]
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validTo": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "externalId",
+          "validFrom",
+          "validTo"
+        ]
+      },
+      "EmployeeSearchResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeeSearchItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "period": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "to": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "previousFrom": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "previousTo": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "previousFrom",
+              "previousTo"
+            ]
+          },
+          "ratingSource": {
+            "type": "string",
+            "enum": [
+              "unavailable"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "period"
+        ]
+      },
+      "EmployeeSearchItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "tabNumber": {
+            "type": "string",
+            "maxLength": 20,
+            "nullable": true
+          },
+          "department": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NamedEntity"
+                }
+              },
+              "pathText": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "path",
+              "pathText"
+            ],
+            "nullable": true
+          },
+          "jobRole": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "nullable": true
+          },
+          "positionTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "employmentStatus": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          },
+          "isPilot": {
+            "type": "boolean"
+          },
+          "hasThinClient": {
+            "type": "boolean"
+          },
+          "rating": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "number",
+                "nullable": true
+              },
+              "previousValue": {
+                "type": "number",
+                "nullable": true
+              },
+              "change": {
+                "type": "number",
+                "nullable": true
+              },
+              "dataStatus": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "no_data",
+                  "no_previous_data"
+                ]
+              },
+              "daysUsed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "highlight": {
+                "type": "string",
+                "enum": [
+                  "positive",
+                  "negative",
+                  "warning",
+                  "no_data"
+                ]
+              }
+            },
+            "required": [
+              "value",
+              "previousValue",
+              "change",
+              "dataStatus",
+              "daysUsed",
+              "highlight"
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "fullName",
+          "tabNumber",
+          "department",
+          "jobRole",
+          "positionTitle",
+          "employmentStatus",
+          "isPilot",
+          "hasThinClient",
+          "rating"
+        ]
+      },
+      "EmployeeCard": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "tabNumber": {
+            "type": "string",
+            "maxLength": 20,
+            "nullable": true
+          },
+          "department": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NamedEntity"
+                }
+              },
+              "pathText": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "path",
+              "pathText"
+            ],
+            "nullable": true
+          },
+          "jobRole": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "nullable": true
+          },
+          "positionTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "employmentStatus": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          },
+          "isPilot": {
+            "type": "boolean"
+          },
+          "lastName": {
+            "type": "string"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "middleName": {
+            "type": "string",
+            "nullable": true
+          },
+          "clientType": {
+            "type": "string",
+            "enum": [
+              "thin",
+              "regular"
+            ]
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "at_work",
+                  "absent",
+                  "business_trip",
+                  "sick",
+                  "vacation",
+                  "dismissed",
+                  "unknown"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "skud",
+                  "hr"
+                ],
+                "nullable": true
+              }
+            },
+            "required": [
+              "code",
+              "label",
+              "updatedAt",
+              "source"
+            ]
+          },
+          "schedule": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind"
+            ],
+            "nullable": true
+          },
+          "camera": {
+            "type": "object",
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "streamUrl": {
+                "type": "string",
+                "format": "uri",
+                "nullable": true
+              },
+              "sourceUnavailable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "available"
+            ]
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "profileCompleteness": {
+            "type": "object",
+            "properties": {
+              "filled": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "missing": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "department",
+                    "jobRole",
+                    "schedule",
+                    "identifiers.skud",
+                    "hireDate",
+                    "workplace",
+                    "tabNumber",
+                    "positionTitle"
+                  ]
+                }
+              },
+              "isComplete": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "filled",
+              "total",
+              "missing",
+              "isComplete"
+            ]
+          },
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeeIdentifier"
+            }
+          },
+          "linkedUser": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "login": {
+                "type": "string"
+              },
+              "active": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "login",
+              "active"
+            ],
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "linked_user_active"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "fullName",
+          "tabNumber",
+          "department",
+          "jobRole",
+          "positionTitle",
+          "employmentStatus",
+          "isPilot",
+          "lastName",
+          "firstName",
+          "middleName",
+          "clientType",
+          "status",
+          "schedule",
+          "camera",
+          "profile",
+          "profileCompleteness",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "EmployeeCreate": {
+        "type": "object",
+        "properties": {
+          "lastName": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "firstName": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "middleName": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true
+          },
+          "tabNumber": {
+            "type": "string",
+            "maxLength": 20,
+            "nullable": true
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobRoleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "positionTitle": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true
+          },
+          "scheduleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "hasThinClient": {
+            "type": "boolean"
+          },
+          "hrStatus": {
+            "type": "string",
+            "enum": [
+              "working",
+              "vacation",
+              "business_trip",
+              "sick",
+              "maternity"
+            ]
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileInput"
+          },
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IdentifierInput"
+            },
+            "maxItems": 4
+          },
+          "confirmDuplicate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lastName",
+          "firstName",
+          "departmentId"
+        ]
+      },
+      "EmployeePatch": {
+        "type": "object",
+        "properties": {
+          "lastName": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "firstName": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "middleName": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true
+          },
+          "tabNumber": {
+            "type": "string",
+            "maxLength": 20,
+            "nullable": true
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "jobRoleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "positionTitle": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true
+          },
+          "scheduleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "hasThinClient": {
+            "type": "boolean"
+          },
+          "hrStatus": {
+            "type": "string",
+            "enum": [
+              "working",
+              "vacation",
+              "business_trip",
+              "sick",
+              "maternity"
+            ]
+          },
+          "profile": {
+            "type": "object",
+            "properties": {
+              "hireDate": {
+                "type": "string",
+                "format": "date",
+                "nullable": true
+              },
+              "workEmail": {
+                "type": "string",
+                "maxLength": 100,
+                "nullable": true,
+                "format": "email"
+              },
+              "workPhone": {
+                "type": "string",
+                "maxLength": 100,
+                "nullable": true
+              },
+              "workplace": {
+                "type": "string",
+                "maxLength": 200,
+                "nullable": true
+              },
+              "supervisorEmployeeId": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 1000,
+                "nullable": true
+              },
+              "extra": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "nullable": true
+          },
+          "isPilot": {
+            "type": "boolean"
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ArchiveRequest": {
+        "type": "object",
+        "properties": {
+          "dismissedAt": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "dismissedAt",
+          "reason"
+        ]
+      },
+      "DuplicateGroups": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "employees": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "fullName": {
+                        "type": "string"
+                      },
+                      "tabNumber": {
+                        "type": "string",
+                        "maxLength": 20,
+                        "nullable": true
+                      },
+                      "department": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/components/schemas/NamedEntity"
+                            }
+                          },
+                          "pathText": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "path",
+                          "pathText"
+                        ],
+                        "nullable": true
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "seed",
+                          "skud_sync",
+                          "manual"
+                        ]
+                      },
+                      "hasSkudIdentifier": {
+                        "type": "boolean"
+                      },
+                      "lastSkudEventAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "active",
+                          "archived"
+                        ]
+                      },
+                      "suggestedPrimary": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "fullName",
+                      "tabNumber",
+                      "department",
+                      "source",
+                      "hasSkudIdentifier",
+                      "lastSkudEventAt",
+                      "status",
+                      "suggestedPrimary"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "employees"
+              ]
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ]
+      },
+      "MarkDuplicateRequest": {
+        "type": "object",
+        "properties": {
+          "duplicateOfId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "duplicateOfId"
+        ]
+      }
+    },
+    "responses": {
+      "Problem400": {
+        "description": "Некорректный запрос или справочная ссылка",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Problem401": {
+        "description": "Требуется действующий bearer токен",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Problem403": {
+        "description": "Действие запрещено политикой или требуется смена пароля",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Problem503": {
+        "description": "Требуемая инфраструктура недоступна",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Problem409": {
+        "description": "Конфликт данных, дубль или устаревшее изменение",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Problem404": {
+        "description": "Запись отсутствует либо вне области",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      }
+    }
+  }
+}
