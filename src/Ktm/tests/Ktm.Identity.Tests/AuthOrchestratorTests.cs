@@ -174,14 +174,15 @@ public sealed class AuthOrchestratorTests
         var harness = new Harness();
         var auth = harness.Create([new Provider("first", IdentityAuthStatus.Success)], ["first"]);
         var login = await auth.LoginAsync("ivan", "password", "trace", CancellationToken.None);
-        harness.Users.User = harness.Users.User! with { DisplayName = "Updated", Groups = ["supervisors"] };
+        harness.Users.User = harness.Users.User! with { DisplayName = "Updated", Groups = ["supervisors"], Role = "manager" };
 
-        var pair = await auth.RefreshAsync(login!.RefreshToken, "trace", CancellationToken.None);
+        var pair = (await auth.RefreshAsync(login!.RefreshToken, "trace", CancellationToken.None)).Tokens;
 
         Assert.NotNull(pair);
         Assert.NotEqual(login.RefreshToken, pair.RefreshToken);
         Assert.Equal("Updated", harness.Issuer.LastUser!.DisplayName);
         Assert.Equal(["supervisors"], harness.Issuer.LastUser.Groups);
+        Assert.Equal("manager", harness.Issuer.LastUser.Role);
         Assert.Equal(harness.Tokens.Created!.FamilyId, harness.Tokens.LastRotated!.FamilyId);
         Assert.Equal(harness.Tokens.Created.ExpiresAt, harness.Tokens.LastRotated.ExpiresAt);
     }
@@ -192,10 +193,10 @@ public sealed class AuthOrchestratorTests
         var harness = new Harness();
         var auth = harness.Create([new Provider("first", IdentityAuthStatus.Success)], ["first"]);
         var login = await auth.LoginAsync("ivan", "password", "trace", CancellationToken.None);
-        var rotated = await auth.RefreshAsync(login!.RefreshToken, "trace", CancellationToken.None);
+        var rotated = (await auth.RefreshAsync(login!.RefreshToken, "trace", CancellationToken.None)).Tokens;
 
-        Assert.Null(await auth.RefreshAsync(login.RefreshToken, "trace", CancellationToken.None));
-        Assert.Null(await auth.RefreshAsync(rotated!.RefreshToken, "trace", CancellationToken.None));
+        Assert.Null((await auth.RefreshAsync(login.RefreshToken, "trace", CancellationToken.None)).Tokens);
+        Assert.Null((await auth.RefreshAsync(rotated!.RefreshToken, "trace", CancellationToken.None)).Tokens);
         Assert.Contains(harness.Audit.Events, item => item.Type == "lockout" && item.Reason == "refresh_reuse");
     }
 
@@ -207,7 +208,7 @@ public sealed class AuthOrchestratorTests
         var login = await auth.LoginAsync("ivan", "password", "trace", CancellationToken.None);
         harness.Time.Advance(TimeSpan.FromDays(14));
 
-        Assert.Null(await auth.RefreshAsync(login!.RefreshToken, "trace", CancellationToken.None));
+        Assert.Null((await auth.RefreshAsync(login!.RefreshToken, "trace", CancellationToken.None)).Tokens);
     }
 
     [Fact]
@@ -220,7 +221,7 @@ public sealed class AuthOrchestratorTests
         await auth.LogoutAsync(login!.RefreshToken, "trace", CancellationToken.None);
         await auth.LogoutAsync("unknown", "trace", CancellationToken.None);
 
-        Assert.Null(await auth.RefreshAsync(login.RefreshToken, "trace", CancellationToken.None));
+        Assert.Null((await auth.RefreshAsync(login.RefreshToken, "trace", CancellationToken.None)).Tokens);
         Assert.Equal(2, harness.Audit.Events.Count(item => item.Type == "logout"));
     }
 
@@ -241,7 +242,7 @@ public sealed class AuthOrchestratorTests
 
         foreach (var token in invalidTokens)
         {
-            Assert.Null(await auth.RefreshAsync(token, "trace", CancellationToken.None));
+            Assert.Null((await auth.RefreshAsync(token, "trace", CancellationToken.None)).Tokens);
             await auth.LogoutAsync(token, "trace", CancellationToken.None);
         }
 
@@ -258,12 +259,27 @@ public sealed class AuthOrchestratorTests
         var auth = harness.Create([new Provider("first", IdentityAuthStatus.Success)], ["first"]);
         var login = await auth.LoginAsync("ivan", "password", "trace", CancellationToken.None);
 
-        var rotated = await auth.RefreshAsync(login!.RefreshToken, "trace", CancellationToken.None);
+        var rotated = (await auth.RefreshAsync(login!.RefreshToken, "trace", CancellationToken.None)).Tokens;
         Assert.NotNull(rotated);
         await auth.LogoutAsync(rotated.RefreshToken, "trace", CancellationToken.None);
 
         Assert.Equal(1, harness.Tokens.RotateCalls);
         Assert.Equal(1, harness.Tokens.RevokeCalls);
+    }
+
+    [Fact]
+    public async Task Refresh_requires_password_change_without_rotating_the_token()
+    {
+        var harness = new Harness();
+        var auth = harness.Create([new Provider("first", IdentityAuthStatus.Success)], ["first"]);
+        var login = await auth.LoginAsync("ivan", "password", "trace", CancellationToken.None);
+        harness.Users.User = harness.Users.User! with { MustChangePassword = true };
+
+        var result = await auth.RefreshAsync(login!.RefreshToken, "trace", CancellationToken.None);
+
+        Assert.True(result.MustChangePassword);
+        Assert.Null(result.Tokens);
+        Assert.Null(harness.Tokens.LastRotated);
     }
 
     [Fact]
@@ -307,14 +323,36 @@ public sealed class AuthOrchestratorTests
         public TokenStore Tokens { get; }
         public Issuer Issuer { get; } = new();
         public Audit Audit { get; } = new();
+        public PasswordHasher Passwords { get; } = new();
 
         public Harness() => Tokens = new TokenStore(Users);
 
         public AuthOrchestrator Create(IEnumerable<IIdentityProvider> providers, string[] order, TimeSpan? delay = null)
         {
             return new AuthOrchestrator(providers, Users, Tokens, Issuer, Audit,
-                new AuthOptions { Providers = order, MinLoginDuration = delay ?? TimeSpan.Zero }, Time);
+                new AuthOptions { Providers = order, MinLoginDuration = delay ?? TimeSpan.Zero }, Time, Passwords);
         }
+    }
+
+    [Fact]
+    public async Task Login_with_unknown_account_uses_dummy_password_verification()
+    {
+        var harness = new Harness();
+        var provider = new Provider("local", IdentityAuthStatus.AccountNotFound);
+        var auth = harness.Create([provider], ["local"]);
+
+        Assert.Null(await auth.LoginAsync("missing", "example-password", "trace", CancellationToken.None));
+
+        Assert.Equal(1, harness.Passwords.DummyCalls);
+        Assert.DoesNotContain("example-password", string.Join(" ", harness.Audit.Events));
+    }
+
+    private sealed class PasswordHasher : IPasswordHasher
+    {
+        public int DummyCalls { get; private set; }
+        public string Hash(string password) => throw new NotSupportedException();
+        public bool Verify(string password, string passwordHash) => throw new NotSupportedException();
+        public void VerifyUnknownPassword(string password) => DummyCalls++;
     }
 
     private sealed class Provider(string name, IdentityAuthStatus status) : IIdentityProvider
@@ -364,12 +402,12 @@ public sealed class AuthOrchestratorTests
         public int RevokeCalls { get; private set; }
         public bool RejectCreation { get; set; }
 
-        public Task<bool> CreateAsync(RefreshTokenRecord token, long? expectedCredentialVersion, CancellationToken cancellationToken)
+        public Task<IdentityUser?> CreateAsync(RefreshTokenRecord token, long? expectedCredentialVersion, CancellationToken cancellationToken)
         {
-            if (RejectCreation) return Task.FromResult(false);
+            if (RejectCreation) return Task.FromResult<IdentityUser?>(null);
             Created = token;
             _tokens.Add(Convert.ToHexString(token.TokenHash), (token, false, false));
-            return Task.FromResult(true);
+            return Task.FromResult(users.User);
         }
 
         public Task<RefreshRotationResult> RotateAsync(byte[] tokenHash, Guid nextId, byte[] nextHash,
@@ -391,6 +429,11 @@ public sealed class AuthOrchestratorTests
             if (entry.Token.ExpiresAt <= now || users.User is not { Active: true })
             {
                 return Task.FromResult(new RefreshRotationResult(RefreshRotationStatus.Invalid));
+            }
+
+            if (users.User.MustChangePassword)
+            {
+                return Task.FromResult(new RefreshRotationResult(RefreshRotationStatus.PasswordChangeRequired));
             }
 
             _tokens[key] = (entry.Token, true, false);

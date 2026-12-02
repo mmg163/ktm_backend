@@ -1,6 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
-using Konscious.Security.Cryptography;
 using Ktm.Identity.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -9,21 +6,18 @@ namespace Ktm.Identity.Infrastructure;
 
 public sealed class LocalIdentityProvider(
     IdentityDbContext dbContext,
-    IOptions<AuthOptions> authOptions,
+    IOptions<LocalAuthOptions> options,
+    IPasswordHasher passwordHasher,
     TimeProvider timeProvider,
     IAuditSink auditSink) : IIdentityProvider
 {
     public string Name => "local";
     public bool SupportsPasswordChange => true;
 
-    private readonly LocalAuthOptions _options = authOptions.Value.Local;
-
     public async Task<IdentityAuthResult> AuthenticateAsync(string login, string secret, CancellationToken cancellationToken)
     {
-        var now = IdentityTime.ToDatabase(timeProvider.GetUtcNow());
-
-        var userEntity = await dbContext.Users.AsNoTracking()
-            .FirstOrDefaultAsync(u => u.Provider == "local" && u.Login == login, cancellationToken);
+        var userEntity = await LocalUsers.WithLogin(dbContext, login).AsNoTracking()
+            .SingleOrDefaultAsync(cancellationToken);
 
         if (userEntity is null)
         {
@@ -53,45 +47,44 @@ public sealed class LocalIdentityProvider(
             return new IdentityAuthResult(IdentityAuthStatus.AccountNotFound);
         }
 
-        // Check if locked
-        if (creds.LockedUntil is not null && creds.LockedUntil > now)
+        var now = IdentityTime.ToDatabase(timeProvider.GetUtcNow());
+        if (creds.LockedUntil > now)
         {
-            await auditSink.WriteAsync(new IdentityAuditEvent(
-                "lockout", timeProvider.GetUtcNow(), userEntity.Id, login, "local", "locked", null), cancellationToken);
             return new IdentityAuthResult(IdentityAuthStatus.Locked);
         }
 
-        // If lockout expired, reset attempts
-        if (creds.LockedUntil is not null && creds.LockedUntil <= now)
+        var lockoutExpired = creds.LockedUntil is not null;
+        if (lockoutExpired)
         {
             creds.LockedUntil = null;
             creds.FailedAttempts = 0;
         }
 
-        // Verify password
-        var isValid = VerifyPassword(secret, creds.PasswordHash, creds.Salt, creds.Iterations, creds.MemorySize, creds.Parallelism);
-
-        if (!isValid)
+        if (!passwordHasher.Verify(secret, creds.PasswordHash))
         {
-            creds.FailedAttempts++;
-            if (creds.FailedAttempts >= _options.MaxFailedAttempts)
+            var local = options.Value;
+            if (creds.FailedAttempts < int.MaxValue) creds.FailedAttempts++;
+            var startsLockout = creds.FailedAttempts >= local.MaxFailedAttempts;
+            if (startsLockout)
             {
-                creds.LockedUntil = now.Add(_options.LockoutDuration);
-                await auditSink.WriteAsync(new IdentityAuditEvent(
-                    "lockout", timeProvider.GetUtcNow(), userEntity.Id, login, "local", "locked", null), cancellationToken);
+                creds.LockedUntil = now.AddMinutes(local.LockoutMinutes);
             }
 
             await dbContext.SaveChangesAsync(cancellationToken);
 
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
+            if (startsLockout)
+            {
+                await auditSink.WriteAsync(new IdentityAuditEvent(
+                    "lockout", timeProvider.GetUtcNow(), userEntity.Id, login, "local", "locked", null), cancellationToken);
+            }
             await auditSink.WriteAsync(new IdentityAuditEvent(
                 "login_failure", timeProvider.GetUtcNow(), userEntity.Id, login, "local", "invalid_credentials", null), cancellationToken);
             return new IdentityAuthResult(IdentityAuthStatus.InvalidCredentials);
         }
 
-        // Success -> reset failures & lockout
-        if (creds.FailedAttempts > 0 || creds.LockedUntil is not null)
+        if (creds.FailedAttempts > 0 || lockoutExpired)
         {
             creds.FailedAttempts = 0;
             creds.LockedUntil = null;
@@ -108,29 +101,4 @@ public sealed class LocalIdentityProvider(
             userEntity.CredentialVersion);
     }
 
-    public static byte[] GenerateSalt()
-    {
-        var salt = new byte[16];
-        RandomNumberGenerator.Fill(salt);
-        return salt;
-    }
-
-    public static byte[] HashPassword(string password, byte[] salt, int iterations, int memorySize, int parallelism)
-    {
-        var passwordBytes = Encoding.UTF8.GetBytes(password);
-        using var argon2 = new Argon2id(passwordBytes)
-        {
-            Salt = salt,
-            Iterations = iterations,
-            MemorySize = memorySize,
-            DegreeOfParallelism = parallelism
-        };
-        return argon2.GetBytes(32);
-    }
-
-    public static bool VerifyPassword(string password, byte[] hash, byte[] salt, int iterations, int memorySize, int parallelism)
-    {
-        var computedHash = HashPassword(password, salt, iterations, memorySize, parallelism);
-        return CryptographicOperations.FixedTimeEquals(computedHash, hash);
-    }
 }

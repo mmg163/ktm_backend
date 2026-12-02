@@ -15,6 +15,8 @@ COPY src/Ktm/Ktm.Binding.Application/Ktm.Binding.Application.csproj src/Ktm/Ktm.
 COPY src/Ktm/Ktm.Binding.Infrastructure/Ktm.Binding.Infrastructure.csproj src/Ktm/Ktm.Binding.Infrastructure/
 COPY src/Ktm/Ktm.Interpretation.Application/Ktm.Interpretation.Application.csproj src/Ktm/Ktm.Interpretation.Application/
 COPY src/Ktm/Ktm.Interpretation.Infrastructure/Ktm.Interpretation.Infrastructure.csproj src/Ktm/Ktm.Interpretation.Infrastructure/
+COPY src/Ktm/Ktm.Identity.Application/Ktm.Identity.Application.csproj src/Ktm/Ktm.Identity.Application/
+COPY src/Ktm/Ktm.Identity.Infrastructure/Ktm.Identity.Infrastructure.csproj src/Ktm/Ktm.Identity.Infrastructure/
 RUN dotnet restore src/Ktm/Ktm.HostedServices/Ktm.HostedServices.csproj
 
 COPY docs/api docs/api
@@ -26,6 +28,8 @@ COPY src/Ktm/Ktm.Binding.Application src/Ktm/Ktm.Binding.Application
 COPY src/Ktm/Ktm.Binding.Infrastructure src/Ktm/Ktm.Binding.Infrastructure
 COPY src/Ktm/Ktm.Interpretation.Application src/Ktm/Ktm.Interpretation.Application
 COPY src/Ktm/Ktm.Interpretation.Infrastructure src/Ktm/Ktm.Interpretation.Infrastructure
+COPY src/Ktm/Ktm.Identity.Application src/Ktm/Ktm.Identity.Application
+COPY src/Ktm/Ktm.Identity.Infrastructure src/Ktm/Ktm.Identity.Infrastructure
 RUN dotnet publish src/Ktm/Ktm.HostedServices/Ktm.HostedServices.csproj \
     --no-restore -c Release -o /app/publish /p:UseAppHost=false
 

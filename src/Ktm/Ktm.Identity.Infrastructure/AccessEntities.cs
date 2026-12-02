@@ -24,6 +24,7 @@ public sealed class UserRoleAssignmentEntity
     public Guid RoleId { get; set; }
     public string ScopeKind { get; set; } = "";
     public Guid? ScopeId { get; set; }
+    public bool IsPrimary { get; set; }
 }
 
 public sealed class RoleConflictEntity
@@ -73,6 +74,8 @@ internal static class AccessModel
             entity.Property(x => x.RoleId).HasColumnName("role_id");
             entity.Property(x => x.ScopeKind).HasColumnName("scope_kind");
             entity.Property(x => x.ScopeId).HasColumnName("scope_id");
+            entity.Property(x => x.IsPrimary).HasColumnName("is_primary");
+            entity.HasIndex(x => x.UserId).IsUnique().HasFilter("is_primary");
         });
         model.Entity<RoleConflictEntity>(entity =>
         {

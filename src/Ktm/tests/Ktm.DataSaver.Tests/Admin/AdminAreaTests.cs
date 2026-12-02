@@ -88,7 +88,10 @@ public sealed class AdminAreaTests
         Assert.True(document.GetProperty("components").GetProperty("schemas").TryGetProperty("JobResponse", out _));
         Assert.Contains("ProblemDetails", text, StringComparison.Ordinal);
         var start = document.GetProperty("paths").GetProperty("/admin/v1/reprocessing/jobs").GetProperty("post");
-        Assert.Equal(["202", "400", "409", "415", "500", "503"], start.GetProperty("responses").EnumerateObject().Select(r => r.Name).Order().ToArray());
+        Assert.Equal(["202", "400", "401", "403", "409", "415", "500", "503"], start.GetProperty("responses").EnumerateObject().Select(r => r.Name).Order().ToArray());
+        Assert.True(start.GetProperty("security")[0].TryGetProperty("bearerAuth", out _));
+        Assert.False(document.GetProperty("paths").GetProperty("/admin/v1/sections").GetProperty("get")
+            .TryGetProperty("security", out _));
         Assert.Equal("reprocessing", start.GetProperty("tags")[0].GetString());
         Assert.Equal(HttpStatusCode.OK, ui.StatusCode);
         Assert.Contains("Data Saver admin API", uiBody, StringComparison.Ordinal);
