@@ -69,6 +69,7 @@ builder.AddEmployeeRating();
 if (builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
 {
     builder.Services.AddModuleDatabase<DirectoryDbContext>(builder.Configuration, "Ktm:Api:Postgres");
+    builder.Services.AddDirectoryServices(options => builder.Configuration.GetSection("Directory:DefaultSchedule").Bind(options));
     builder.Services.AddModuleDatabase<IdentityDbContext>(builder.Configuration, "Ktm:Api:Postgres");
 }
 

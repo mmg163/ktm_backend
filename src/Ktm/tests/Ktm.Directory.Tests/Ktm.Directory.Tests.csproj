@@ -10,6 +10,7 @@
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\Ktm.Directory.Application\Ktm.Directory.Application.csproj" />
     <ProjectReference Include="..\..\Ktm.Directory.Infrastructure\Ktm.Directory.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

@@ -44,18 +44,22 @@ internal static class DirectoryAndAuditEndpoints
         var global = grants.Any(item => item.ScopeKind == "global");
         var roots = grants.Where(item => item.ScopeKind == "department" && item.ScopeId.HasValue)
             .Select(item => item.ScopeId!.Value).Distinct().ToArray();
-        var query = global ? directory.Employees.AsNoTracking() : directory.Employees.FromSqlInterpolated($"""
-            WITH RECURSIVE permitted(id) AS (
-                SELECT id FROM ktm.departments WHERE id = ANY({roots})
-                UNION
-                SELECT d.id FROM ktm.departments d JOIN permitted p ON d.parent_id = p.id
-            )
-            SELECT e.id, e.department_id, e.display_name
-            FROM ktm.employees e JOIN permitted p ON p.id = e.department_id
-            """).AsNoTracking();
+        var query = global
+            ? directory.Database.SqlQuery<DirectoryEmployeeResponse>($"""
+                SELECT id AS "Id", display_name AS "DisplayName", department_id AS "DepartmentId"
+                FROM ktm.employees WHERE department_id IS NOT NULL
+                """)
+            : directory.Database.SqlQuery<DirectoryEmployeeResponse>($"""
+                WITH RECURSIVE permitted(id) AS (
+                    SELECT id FROM ktm.departments WHERE id = ANY({roots})
+                    UNION
+                    SELECT d.id FROM ktm.departments d JOIN permitted p ON d.parent_id = p.id
+                )
+                SELECT e.id AS "Id", e.display_name AS "DisplayName", e.department_id AS "DepartmentId"
+                FROM ktm.employees e JOIN permitted p ON p.id = e.department_id
+                """);
         var employees = await query.OrderBy(item => item.Id)
             .Skip((actualPage - 1) * actualSize).Take(actualSize)
-            .Select(item => new DirectoryEmployeeResponse(item.Id, item.DisplayName, item.DepartmentId))
             .ToListAsync(cancellationToken);
         if (!await AuditSuccessAsync(identity, time, actor, action, target, context, loggerFactory, cancellationToken))
             return Problem(context, 503, "audit_unavailable");
