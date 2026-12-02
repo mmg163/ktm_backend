@@ -376,7 +376,7 @@ public sealed class RulesEnginePerfTests(KafkaFixture kafka, PostgresFixture pos
         var directory = Environment.GetEnvironmentVariable("KTM_PERF_OUT") is { Length: > 0 } explicitDirectory
             ? explicitDirectory
             : Path.Combine(RepositoryRoot(), "docs", "test-protocols", "data", $"{DateTime.UtcNow:yyyy-MM-dd}-{label}");
-        Directory.CreateDirectory(directory);
+        System.IO.Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, fileName), text);
     }
 
@@ -384,7 +384,7 @@ public sealed class RulesEnginePerfTests(KafkaFixture kafka, PostgresFixture pos
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (Directory.Exists(Path.Combine(dir.FullName, "docs", "test-protocols"))) return dir.FullName;
+            if (System.IO.Directory.Exists(Path.Combine(dir.FullName, "docs", "test-protocols"))) return dir.FullName;
         }
 
         return AppContext.BaseDirectory;

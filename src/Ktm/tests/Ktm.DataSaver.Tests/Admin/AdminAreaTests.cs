@@ -149,7 +149,7 @@ public sealed class AdminAreaTests
     private static string SnapshotPath()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, "docs", "api")))
+        while (directory is not null && !System.IO.Directory.Exists(Path.Combine(directory.FullName, "docs", "api")))
         {
             directory = directory.Parent;
         }

@@ -65,7 +65,7 @@ internal static class DatabaseProvisioner
         var directory = Path.Combine(RepositoryRoot(), relativeDirectory);
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        foreach (var file in Directory.GetFiles(directory, "*.sql").Order(StringComparer.Ordinal))
+        foreach (var file in System.IO.Directory.GetFiles(directory, "*.sql").Order(StringComparer.Ordinal))
         {
             await using var command = new NpgsqlCommand(await File.ReadAllTextAsync(file), connection);
             await command.ExecuteNonQueryAsync();
@@ -76,7 +76,7 @@ internal static class DatabaseProvisioner
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (Directory.Exists(Path.Combine(dir.FullName, "db", "migrations"))) return dir.FullName;
+            if (System.IO.Directory.Exists(Path.Combine(dir.FullName, "db", "migrations"))) return dir.FullName;
         }
 
         throw new DirectoryNotFoundException("Repository root with db/migrations was not found above the test output directory.");
