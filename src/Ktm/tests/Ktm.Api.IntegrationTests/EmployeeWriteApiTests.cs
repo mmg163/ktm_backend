@@ -57,6 +57,27 @@ public sealed class EmployeeWriteApiTests(IdentityFixture fixture) : IClassFixtu
         var duplicateId = confirmed.GetProperty("id").GetGuid();
         var duplicatePath = $"/api/v1/employees/{duplicateId:D}";
 
+        await directory.Database.ExecuteSqlRawAsync("""
+            INSERT INTO ktm.events(event_id, source, source_event_id, occurred_at, received_at, event_type,
+                                   external_person_id, trust, payload, schema_version)
+            VALUES (gen_random_uuid(), 'skud', 'employee-duplicate-earlier', statement_timestamp() AT TIME ZONE 'UTC',
+                    statement_timestamp() AT TIME ZONE 'UTC', 'skud.test', '00311', 100, jsonb_build_object(), 1),
+                   (gen_random_uuid(), 'skud', 'employee-duplicate-later',
+                    (statement_timestamp() AT TIME ZONE 'UTC') + interval '1 second',
+                    statement_timestamp() AT TIME ZONE 'UTC', 'skud.test', '00312', 100, jsonb_build_object(), 1)
+            """);
+        using var byLatestEvent = await hr.GetAsync("/api/v1/employees/duplicates");
+        Assert.Equal(HttpStatusCode.OK, byLatestEvent.StatusCode);
+        var recentGroup = Assert.Single((await Read(byLatestEvent)).GetProperty("groups").EnumerateArray());
+        var recentEntries = recentGroup.GetProperty("employees").EnumerateArray().ToArray();
+        Assert.Equal(2, recentEntries.Length);
+        Assert.All(recentEntries, item => Assert.True(item.GetProperty("hasSkudIdentifier").GetBoolean()));
+        var recent = Assert.Single(recentEntries, item => item.GetProperty("suggestedPrimary").GetBoolean());
+        var earlier = Assert.Single(recentEntries, item => !item.GetProperty("suggestedPrimary").GetBoolean());
+        Assert.Equal(duplicateId, recent.GetProperty("id").GetGuid());
+        Assert.True(recent.GetProperty("lastSkudEventAt").GetDateTimeOffset() >
+                    earlier.GetProperty("lastSkudEventAt").GetDateTimeOffset());
+
         using var markBlocked = await admin.PostAsJsonAsync(duplicatePath + "/mark-duplicate", new { duplicateOfId = employee });
         await AssertProblem(markBlocked, "identifier-taken");
         var identifierId = Assert.Single(confirmed.GetProperty("identifiers").EnumerateArray()).GetProperty("id").GetGuid();
