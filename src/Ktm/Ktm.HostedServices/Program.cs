@@ -20,8 +20,7 @@ try
         builder.Services.AddDbContext<IdentityDbContext>((services, options) =>
             options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>()));
         builder.Services.AddIdentitySessionReader();
-        builder.Services.AddIdentityTokenValidationSettings(builder.Configuration);
-        builder.Services.AddReprocessingAuthorization();
+        builder.Services.AddReprocessingAuthorization(builder.Configuration);
         AddCoreWorkers(builder.Services, builder.Configuration);
         var app = builder.Build();
         app.Services.GetRequiredService<IStartupValidator>().Validate();
