@@ -45,7 +45,7 @@ builder.Services.AddOpenApi(options =>
     {
         var metadata = context.Description.ActionDescriptor.EndpointMetadata;
         var adminOperation = metadata.OfType<AdminOperation>().FirstOrDefault();
-        if (adminOperation?.Action is "audit.list" or "directory.employee.list" && operation.Parameters is not null)
+        if (adminOperation?.Action is "audit.list" or "directory.employee.list" or "user.list" && operation.Parameters is not null)
         {
             foreach (var parameter in operation.Parameters)
             {
@@ -98,10 +98,18 @@ if (args.Length > 0 && args[0] == "access-policy")
     return;
 }
 
+if (args.Length == 1 && args[0] == "seed-identity")
+{
+    if (!identityEnabled) throw new InvalidOperationException("The seed-identity command requires Identity:Providers=local.");
+    await app.Services.GetRequiredService<LocalAdminSeedService>().SeedIdentityAsync(CancellationToken.None);
+    await app.Services.GetRequiredService<LocalDemoSeedService>().SeedIdentityAsync(CancellationToken.None);
+    return;
+}
+
 if (directoryImport || directoryLink)
 {
     if (!builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
-        throw new InvalidOperationException("Ktm:Api:Postgres is required for Directory import.");
+        throw new InvalidOperationException("Ktm:Api:Postgres is required for Directory operations.");
 
     if (directoryImport)
         await DirectoryOperator.RunImportAsync(app.Services, app.Configuration, args, CancellationToken.None);

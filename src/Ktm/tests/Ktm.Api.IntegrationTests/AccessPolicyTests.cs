@@ -209,6 +209,71 @@ public sealed class AccessPolicyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Demo_seed_is_idempotent_and_can_run_before_directory_adds_tab_numbers()
+    {
+        var emptySettings = Options.Create(new IdentityConfiguration
+        {
+            Providers = ["local"], Seed = new IdentitySeedConfiguration { Enabled = true }
+        });
+        var scopeFactory = services.GetRequiredService<IServiceScopeFactory>();
+        await new LocalDemoSeedService(scopeFactory, NullLogger<LocalDemoSeedService>.Instance, time, emptySettings)
+            .StartAsync(CancellationToken.None);
+        await using var verifyScope = services.CreateAsyncScope();
+        var db = verifyScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await db.Users.AnyAsync());
+
+        var passwordFile = Path.GetTempFileName();
+        try
+        {
+            const string firstPassword = "example initial demo password";
+            await File.WriteAllTextAsync(passwordFile, firstPassword + "\r\n");
+            var settings = Options.Create(new IdentityConfiguration
+            {
+                Providers = ["local"],
+                Seed = new IdentitySeedConfiguration
+                {
+                    AdminPassword_FILE = passwordFile,
+                    DemoPassword_FILE = passwordFile,
+                    DemoEmployees = "demo.employee=test-employee,demo.manager=test-manager"
+                }
+            });
+            var adminSeeder = new LocalAdminSeedService(scopeFactory, new ConfigurationBuilder().Build(),
+                NullLogger<LocalAdminSeedService>.Instance, time, settings);
+            await adminSeeder.SeedIdentityAsync(CancellationToken.None);
+            var seeder = new LocalDemoSeedService(scopeFactory, NullLogger<LocalDemoSeedService>.Instance, time, settings);
+            await seeder.SeedIdentityAsync(CancellationToken.None);
+
+            var users = await db.Users.AsNoTracking().Where(value => value.Login.StartsWith("demo."))
+                .OrderBy(value => value.Login).ToArrayAsync();
+            Assert.Equal(["demo.admin", "demo.employee", "demo.executive", "demo.hr", "demo.manager"], users.Select(value => value.Login));
+            Assert.All(users, value => Assert.Null(value.EmployeeId));
+            var primaryRoles = await db.UserRoleAssignments.AsNoTracking()
+                .Where(value => value.IsPrimary).ToDictionaryAsync(value => value.UserId, value => value.RoleId);
+            Assert.Equal(["admin", "employee", "executive", "hr", "manager"],
+                users.Select(value => IdentityRoles.FromPrimaryAssignment(primaryRoles[value.Id])));
+            var employeeId = users.Single(user => user.Login == "demo.employee").Id;
+            var originalHash = (await db.LocalCredentials.AsNoTracking().SingleAsync(value => value.UserId == employeeId)).PasswordHash;
+            Assert.True(services.GetRequiredService<IPasswordHasher>().Verify(firstPassword, originalHash));
+            await db.UserRoleAssignments.Where(value => value.UserId == employeeId)
+                .ExecuteUpdateAsync(set => set.SetProperty(value => value.IsPrimary, false));
+
+            await File.WriteAllTextAsync(passwordFile, "a different demo password");
+            await adminSeeder.SeedIdentityAsync(CancellationToken.None);
+            await seeder.SeedIdentityAsync(CancellationToken.None);
+            Assert.Equal(6, await db.Users.CountAsync());
+            Assert.Equal(5, await db.UserRoleAssignments.CountAsync(value => value.IsPrimary));
+            Assert.Equal(1, await db.Set<AuditEventEntity>().CountAsync(value => value.Action == "bootstrap.initialize"));
+            Assert.Equal(originalHash, (await db.LocalCredentials.AsNoTracking()
+                .SingleAsync(value => value.UserId == employeeId)).PasswordHash);
+            Assert.Equal(5, await db.Set<AuditEventEntity>().CountAsync(value => value.Action == "user.seed"));
+        }
+        finally
+        {
+            File.Delete(passwordFile);
+        }
+    }
+
+    [Fact]
     public async Task Concurrent_policy_tightening_and_assignment_leave_no_forbidden_combination()
     {
         await CreateBootstrap("admin").StartAsync(CancellationToken.None);

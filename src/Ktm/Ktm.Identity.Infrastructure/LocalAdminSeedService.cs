@@ -16,14 +16,23 @@ public sealed class LocalAdminSeedService(
     TimeProvider timeProvider,
     IOptions<IdentityConfiguration> identityOptions) : IHostedService
 {
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public Task StartAsync(CancellationToken cancellationToken) => RunAsync(explicitCommand: false, cancellationToken);
+
+    public Task SeedIdentityAsync(CancellationToken cancellationToken) => RunAsync(explicitCommand: true, cancellationToken);
+
+    private async Task RunAsync(bool explicitCommand, CancellationToken cancellationToken)
     {
-        if (!identityOptions.Value.Providers.Contains("local", StringComparer.OrdinalIgnoreCase))
+        var identity = identityOptions.Value;
+        if (!identity.Providers.Contains("local", StringComparer.OrdinalIgnoreCase))
         {
+            if (explicitCommand) throw new InvalidOperationException("The seed-identity command requires Identity:Providers=local.");
             return;
         }
 
-        var adminPassword = configuration["Identity:Local:AdminPassword"]
+        var adminPassword = explicitCommand || identity.Seed.Enabled
+            ? await IdentitySeedSecrets.ReadAsync("AdminPassword", identity.Seed.AdminPassword_FILE, cancellationToken)
+            : null;
+        adminPassword ??= configuration["Identity:Local:AdminPassword"]
                             ?? Environment.GetEnvironmentVariable("KTM_IDENTITY_LOCAL_ADMIN_PASSWORD");
 
         if (string.IsNullOrEmpty(adminPassword))
@@ -54,7 +63,8 @@ public sealed class LocalAdminSeedService(
         {
             var userId = Guid.NewGuid();
             var localOptions = scope.ServiceProvider.GetRequiredService<IOptions<LocalAuthOptions>>().Value;
-            if (!localOptions.IsValidPassword(adminLogin, adminPassword))
+            if (string.IsNullOrWhiteSpace(adminLogin) || adminLogin.Length > 200 ||
+                !localOptions.IsValidPassword(adminLogin, adminPassword))
             {
                 throw new InvalidOperationException("The initial administrator password does not meet the local password policy.");
             }
@@ -83,7 +93,6 @@ public sealed class LocalAdminSeedService(
 
             await dbContext.SaveChangesAsync(cancellationToken);
             existingUser = dbContext.Users.Local.Single(user => user.Id == userId);
-            logger.LogInformation("Initial local administrator '{Login}' successfully seeded.", adminLogin);
         }
 
         if (!existingUser.Active || !await dbContext.LocalCredentials.AnyAsync(c => c.UserId == existingUser.Id, cancellationToken)
@@ -92,12 +101,24 @@ public sealed class LocalAdminSeedService(
             throw new InvalidOperationException("The configured initial administrator must be an active local user with credentials.");
         }
 
-        var assignment = new UserRoleAssignmentEntity
+        if (!await dbContext.AccessRoles.AnyAsync(value => value.Id == IdentityRoles.AdminId && value.Active, cancellationToken))
+            throw new InvalidOperationException("The canonical administrator role required for seed is unavailable.");
+        var existingAssignments = await dbContext.UserRoleAssignments.Where(value => value.UserId == existingUser.Id)
+            .ToArrayAsync(cancellationToken);
+        if (existingAssignments.Any(value => value.IsPrimary && value.RoleId != IdentityRoles.AdminId))
+            throw new InvalidOperationException("The configured initial administrator already has another primary assignment.");
+        var assignment = existingAssignments.SingleOrDefault(value =>
+            value.RoleId == IdentityRoles.AdminId && value.ScopeKind == "global");
+        if (assignment is null)
         {
-            Id = Guid.NewGuid(), UserId = existingUser.Id,
-            RoleId = Guid.Parse("1e8533ba-2f4d-40e0-8b47-000000000001"), ScopeKind = "global", IsPrimary = true
-        };
-        dbContext.UserRoleAssignments.Add(assignment);
+            assignment = new UserRoleAssignmentEntity
+            {
+                Id = Guid.NewGuid(), UserId = existingUser.Id,
+                RoleId = IdentityRoles.AdminId, ScopeKind = "global", IsPrimary = true
+            };
+            dbContext.UserRoleAssignments.Add(assignment);
+        }
+        else assignment.IsPrimary = true;
         var audit = new AuditEventEntity
         {
             EventId = Guid.NewGuid(), OccurredAt = now, ActorKind = "operator", ActorId = Environment.UserDomainName + "\\" + Environment.UserName, Action = "bootstrap.initialize",
@@ -108,6 +129,7 @@ public sealed class LocalAdminSeedService(
         await AuditWriter.AppendAsync(dbContext, audit, cancellationToken);
         await dbContext.Database.ExecuteSqlRawAsync("UPDATE ktm.access_serialization SET bootstrap_completed = true WHERE id = 1", cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        logger.LogInformation("The initial local administrator is configured.");
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

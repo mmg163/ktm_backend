@@ -66,11 +66,12 @@ public sealed partial class AccessAdministrationService(IdentityDbContext db, IE
         await Authorize(actorId, UserManage, ct);
         await LockUser(userId, ct);
         var user = await db.Users.SingleOrDefaultAsync(x => x.Id == userId, ct) ?? throw NotFound();
+        var protectPrimaryAdmin = await HasAdmin(ct, requirePrimary: true);
         var before = await ReadUser(userId, ct);
         user.Active = false;
         await db.SaveChangesAsync(ct);
         await EnsureLastAdmin(ct);
-        if (await HasPrimaryAdminRole(userId, ct)) await EnsureLastPrimaryAdmin(ct);
+        if (protectPrimaryAdmin) await EnsureLastPrimaryAdmin(ct);
         if (actorId == userId) throw new AccessException(409, "self_deactivation");
         var revokedAt = Now();
         await db.RefreshTokens.Where(x => x.UserId == userId && x.RevokedAt == null).ExecuteUpdateAsync(set => set.SetProperty(x => x.RevokedAt, revokedAt), ct);
@@ -87,6 +88,7 @@ public sealed partial class AccessAdministrationService(IdentityDbContext db, IE
         await using var tx = await Start(ct);
         await Authorize(actorId, UserManage, ct);
         await LockUser(userId, ct);
+        var protectPrimaryAdmin = await HasAdmin(ct, requirePrimary: true);
         var actorGrants = await access.GetGrantsAsync(actorId, ct);
         var before = await ReadUser(userId, ct);
         var oldGrants = await access.GetGrantsAsync(userId, ct);
@@ -104,10 +106,9 @@ public sealed partial class AccessAdministrationService(IdentityDbContext db, IE
         await EnsureConflictFree(userId, ct);
         await EnsureCovered(actorGrants, (await access.GetGrantsAsync(userId, ct)).Except(oldGrants), ct);
         await EnsureLastAdmin(ct);
+        if (protectPrimaryAdmin) await EnsureLastPrimaryAdmin(ct);
         if (removed.Any(x => x.IsPrimary))
         {
-            if (removed.Any(x => x.RoleId == IdentityRoles.AdminId))
-                await EnsureLastPrimaryAdmin(ct);
             await RevokeUserRefreshTokens(userId, ct);
         }
         var after = await ReadUser(userId, ct);
@@ -213,14 +214,13 @@ public sealed partial class AccessAdministrationService(IdentityDbContext db, IE
     {
         await using var tx = await Start(ct);
         await Authorize(actorId, RoleManage, ct);
+        var protectPrimaryAdmin = await HasAdmin(ct, requirePrimary: true);
         var before = await ReadRole(roleId, ct);
         var role = await db.AccessRoles.SingleAsync(x => x.Id == roleId, ct);
         role.Active = false;
         await db.SaveChangesAsync(ct);
         await EnsureLastAdmin(ct);
-        if (roleId == IdentityRoles.AdminId &&
-            await db.UserRoleAssignments.AnyAsync(value => value.RoleId == roleId && value.IsPrimary, ct))
-            await EnsureLastPrimaryAdmin(ct);
+        if (protectPrimaryAdmin) await EnsureLastPrimaryAdmin(ct);
         var after = await ReadRole(roleId, ct);
         AddAudit(actorId, traceId, "role.deactivate", "role", roleId, new { before.Active }, new { after.Active });
         await Commit(tx, ct);
@@ -233,6 +233,7 @@ public sealed partial class AccessAdministrationService(IdentityDbContext db, IE
         ValidatePermissions(permissionCodes);
         await using var tx = await Start(ct);
         await Authorize(actorId, RoleManage, ct);
+        var protectPrimaryAdmin = await HasAdmin(ct, requirePrimary: true);
         var actor = await access.GetGrantsAsync(actorId, ct);
         var before = await ReadRole(roleId, ct);
         if (permissionCodes.Except(before.PermissionCodes).Any(code => !actor.Any(grant => grant.PermissionCode == code)))
@@ -250,6 +251,7 @@ public sealed partial class AccessAdministrationService(IdentityDbContext db, IE
             await EnsureCovered(actor, (await access.GetGrantsAsync(id, ct)).Except(oldGrants[id]), ct);
         }
         await EnsureLastAdmin(ct);
+        if (protectPrimaryAdmin) await EnsureLastPrimaryAdmin(ct);
         var after = await ReadRole(roleId, ct);
         AddAudit(actorId, traceId, "role.permissions.replace", "role", roleId, new { before.PermissionCodes }, new { after.PermissionCodes });
         await Commit(tx, ct);
@@ -346,7 +348,11 @@ public sealed partial class AccessAdministrationService(IdentityDbContext db, IE
 
     private async Task EnsureLastAdmin(CancellationToken ct, bool requirePrimary = false)
     {
-        var exists = await (from user in db.Users.AsNoTracking()
+        if (!await HasAdmin(ct, requirePrimary)) throw new AccessException(409, "last_administrator");
+    }
+
+    private Task<bool> HasAdmin(CancellationToken ct, bool requirePrimary) =>
+        (from user in db.Users.AsNoTracking()
                             join credentials in db.LocalCredentials.AsNoTracking() on user.Id equals credentials.UserId
                             join assignment in db.UserRoleAssignments.AsNoTracking() on user.Id equals assignment.UserId
                             join role in db.AccessRoles.AsNoTracking() on assignment.RoleId equals role.Id
@@ -359,8 +365,6 @@ public sealed partial class AccessAdministrationService(IdentityDbContext db, IE
                             group permission.PermissionCode by user.Id into grants
                             where grants.Distinct().Count() == 4
                             select grants.Key).AnyAsync(ct);
-        if (!exists) throw new AccessException(409, "last_administrator");
-    }
 
     private async Task ValidateAssignment(RoleAssignment value, CancellationToken ct)
     {
