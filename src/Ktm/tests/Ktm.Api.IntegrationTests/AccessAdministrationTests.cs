@@ -65,8 +65,10 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
         {
             await connection.OpenAsync();
             await using var command = new NpgsqlCommand("""
-                INSERT INTO ktm.departments (id,parent_id,name) VALUES (@p,NULL,'parent'),(@c,@p,'child'),(@o,NULL,'other');
-                INSERT INTO ktm.employees (id,department_id,display_name) VALUES (@e1,@p,'one'),(@e2,@c,'two'),(@e3,@o,'hidden');
+                INSERT INTO ktm.departments (id,num,parent_id,name,path,depth)
+                VALUES (@p,1,NULL,'parent','/1/',0),(@c,2,@p,'child','/1/2/',1),(@o,3,NULL,'other','/3/',0);
+                INSERT INTO ktm.employees (id,department_id,last_name,full_name,full_name_norm)
+                VALUES (@e1,@p,'one','one','one'),(@e2,@c,'two','two','two'),(@e3,@o,'hidden','hidden','hidden');
                 """, connection);
             command.Parameters.AddWithValue("p", parent); command.Parameters.AddWithValue("c", child); command.Parameters.AddWithValue("o", other);
             command.Parameters.AddWithValue("e1", firstEmployee); command.Parameters.AddWithValue("e2", childEmployee); command.Parameters.AddWithValue("e3", hiddenEmployee);
