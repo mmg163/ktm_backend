@@ -169,7 +169,7 @@ public class ConditionSchemaParityTests
     public void EveryShippedExamplesFile_IsCoveredByTheTest()
     {
         var directory = Path.GetDirectoryName(RepositoryFile("db/migrations/V001__event_journal.sql"))!;
-        var files = Directory.GetFiles(directory, "V*__rejection_rules_examples*.sql").Select(Path.GetFileName).Order(StringComparer.Ordinal);
+        var files = System.IO.Directory.GetFiles(directory, "V*__rejection_rules_examples*.sql").Select(Path.GetFileName).Order(StringComparer.Ordinal);
 
         Assert.Equal(ExampleFiles.Select(row => (string)row[0]).Order(StringComparer.Ordinal), files);
     }

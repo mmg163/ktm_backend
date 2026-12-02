@@ -54,7 +54,7 @@ public sealed class MigrateScriptFixture : IAsyncLifetime
     /// <summary>Запуск migrate.sh в контейнере с uid 1654, каталогами и секретом только на чтение (без read_only/tmpfs, как задано в compose).</summary>
     public async Task<(long ExitCode, string Output)> RunMigrateAsync(string database, string migrationsDirectory)
     {
-        var secretDirectory = Directory.CreateTempSubdirectory("migrate-secret-");
+        var secretDirectory = System.IO.Directory.CreateTempSubdirectory("migrate-secret-");
         var secretFile = Path.Combine(secretDirectory.FullName, "ktm_migrator_password");
         await File.WriteAllTextAsync(secretFile, Password + "\n");
         try
@@ -137,7 +137,7 @@ public sealed class MigrateScriptTests(MigrateScriptFixture fixture) : IClassFix
     public async Task Invalid_sql_fails_with_file_name_and_error_stops_the_run_and_does_not_leak_password()
     {
         var database = await fixture.CreateDatabaseAsync();
-        var directory = Directory.CreateTempSubdirectory("migrate-sql-");
+        var directory = System.IO.Directory.CreateTempSubdirectory("migrate-sql-");
         try
         {
             await File.WriteAllTextAsync(Path.Combine(directory.FullName, "V001__ok.sql"), "CREATE TABLE ktm.first_ok (a int);");
@@ -163,7 +163,7 @@ public sealed class MigrateScriptTests(MigrateScriptFixture fixture) : IClassFix
     public async Task File_with_psql_meta_command_is_rejected_before_anything_is_applied()
     {
         var database = await fixture.CreateDatabaseAsync();
-        var directory = Directory.CreateTempSubdirectory("migrate-meta-");
+        var directory = System.IO.Directory.CreateTempSubdirectory("migrate-meta-");
         try
         {
             await File.WriteAllTextAsync(Path.Combine(directory.FullName, "V001__ok.sql"), "CREATE TABLE ktm.must_not_exist (a int);");

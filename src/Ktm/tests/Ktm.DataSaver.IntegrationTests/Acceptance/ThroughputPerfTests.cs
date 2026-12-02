@@ -699,7 +699,7 @@ public sealed class ThroughputPerfTests(KafkaFixture kafka, PostgresFixture post
 
         public void SaveRaw(string fileName, string text)
         {
-            Directory.CreateDirectory(_directory);
+            System.IO.Directory.CreateDirectory(_directory);
             File.WriteAllText(Path.Combine(_directory, fileName), text);
         }
 
@@ -720,7 +720,7 @@ public sealed class ThroughputPerfTests(KafkaFixture kafka, PostgresFixture post
             var folder = $"{DateTime.UtcNow:yyyy-MM-dd}-{label}";
             for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
             {
-                if (Directory.Exists(Path.Combine(dir.FullName, "docs", "test-protocols"))) return Path.Combine(dir.FullName, "docs", "test-protocols", "data", folder);
+                if (System.IO.Directory.Exists(Path.Combine(dir.FullName, "docs", "test-protocols"))) return Path.Combine(dir.FullName, "docs", "test-protocols", "data", folder);
             }
 
             return Path.Combine(AppContext.BaseDirectory, "perf-data", folder);
