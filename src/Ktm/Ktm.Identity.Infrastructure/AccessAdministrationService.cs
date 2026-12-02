@@ -4,10 +4,12 @@ using System.Text.Json;
 using Ktm.Identity.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Options;
 
 namespace Ktm.Identity.Infrastructure;
 
-public sealed class AccessAdministrationService(IdentityDbContext db, IEffectiveAccessReader access, TimeProvider timeProvider) : IAccessAdministration
+public sealed partial class AccessAdministrationService(IdentityDbContext db, IEffectiveAccessReader access, TimeProvider timeProvider,
+    IPasswordHasher passwordHasher, IOptions<LocalAuthOptions> localOptions) : IAccessAdministration, ILocalUsersAdministration
 {
     private static readonly string[] Permissions = ["identity.admin.read", "identity.admin.users.manage", "identity.admin.roles.manage", "identity.admin.password.reset", "identity.audit.read", "directory.employees.read"];
     private static readonly string[] AdminPermissions = Permissions.Take(4).ToArray();
@@ -37,19 +39,20 @@ public sealed class AccessAdministrationService(IdentityDbContext db, IEffective
 
     public async Task<AdminUser> CreateUserAsync(Guid actorId, string traceId, CreateUserRequest request, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(request.Login) || request.Login.Length > 200 || string.IsNullOrWhiteSpace(request.DisplayName) || request.DisplayName.Length > 200 || request.Password is null || request.Password.Length < 8 || request.Password.Length > 1024 || request.Provider is not (null or "local"))
+        if (string.IsNullOrWhiteSpace(request.Login) || request.Login.Length > 200 || string.IsNullOrWhiteSpace(request.DisplayName) ||
+            request.DisplayName.Length > 200 || request.Password is null || !localOptions.Value.IsValidPassword(request.Login, request.Password) ||
+            request.Provider is not (null or "local"))
             throw new AccessException(400, "invalid_request");
         await Authorize(actorId, UserManage, ct);
-        var salt = LocalIdentityProvider.GenerateSalt();
-        var hash = LocalIdentityProvider.HashPassword(request.Password, salt, 2, 65536, 4);
+        var hash = passwordHasher.Hash(request.Password);
         await using var tx = await Start(ct);
         await Authorize(actorId, UserManage, ct);
-        if (await db.Users.AnyAsync(x => x.Provider == "local" && x.Login == request.Login, ct))
+        if (await LocalUsers.WithLogin(db, request.Login).AnyAsync(ct))
             throw new AccessException(409, "user_already_exists");
         var user = new UserEntity { Id = Guid.NewGuid(), Login = request.Login, Provider = "local", DisplayName = request.DisplayName, Active = true };
         user.ExternalId = user.Id.ToString();
         db.Users.Add(user);
-        db.LocalCredentials.Add(new LocalCredentialEntity { UserId = user.Id, PasswordHash = hash, Salt = salt, Iterations = 2, MemorySize = 65536, Parallelism = 4, PasswordChangedAt = Now() });
+        db.LocalCredentials.Add(new LocalCredentialEntity { UserId = user.Id, PasswordHash = hash, PasswordChangedAt = Now() });
         var result = MapUser(user, []);
         AddAudit(actorId, traceId, "user.create", "user", user.Id, null, new { result.Login, result.Provider, result.DisplayName, result.Active, result.EmployeeId, result.Assignments });
         await Commit(tx, ct);
@@ -66,6 +69,8 @@ public sealed class AccessAdministrationService(IdentityDbContext db, IEffective
         user.Active = false;
         await db.SaveChangesAsync(ct);
         await EnsureLastAdmin(ct);
+        if (await HasPrimaryAdminRole(userId, ct)) await EnsureLastPrimaryAdmin(ct);
+        if (actorId == userId) throw new AccessException(409, "self_deactivation");
         var revokedAt = Now();
         await db.RefreshTokens.Where(x => x.UserId == userId && x.RevokedAt == null).ExecuteUpdateAsync(set => set.SetProperty(x => x.RevokedAt, revokedAt), ct);
         var after = await ReadUser(userId, ct);
@@ -80,6 +85,7 @@ public sealed class AccessAdministrationService(IdentityDbContext db, IEffective
             throw new AccessException(400, "invalid_request");
         await using var tx = await Start(ct);
         await Authorize(actorId, UserManage, ct);
+        await LockUser(userId, ct);
         var actorGrants = await access.GetGrantsAsync(actorId, ct);
         var before = await ReadUser(userId, ct);
         var oldGrants = await access.GetGrantsAsync(userId, ct);
@@ -87,13 +93,22 @@ public sealed class AccessAdministrationService(IdentityDbContext db, IEffective
         var current = await db.UserRoleAssignments.Where(x => x.UserId == userId).ToArrayAsync(ct);
         var existing = current.Select(x => new RoleAssignment(x.RoleId, new AccessScope(x.ScopeKind, x.ScopeId))).ToHashSet();
         var requested = assignments.ToHashSet();
-        db.UserRoleAssignments.RemoveRange(current.Where(x => !requested.Contains(new RoleAssignment(x.RoleId, new AccessScope(x.ScopeKind, x.ScopeId)))));
+        var removed = current.Where(x => !requested.Contains(new RoleAssignment(x.RoleId, new AccessScope(x.ScopeKind, x.ScopeId)))).ToArray();
+        if (actorId == userId && removed.Any(x => x.IsPrimary && x.RoleId == IdentityRoles.AdminId))
+            throw new AccessException(409, "self_demotion");
+        db.UserRoleAssignments.RemoveRange(removed);
         await db.SaveChangesAsync(ct);
         db.UserRoleAssignments.AddRange(assignments.Where(x => !existing.Contains(x)).Select(x => new UserRoleAssignmentEntity { Id = Guid.NewGuid(), UserId = userId, RoleId = x.RoleId, ScopeKind = x.Scope.Kind, ScopeId = x.Scope.Id }));
         await db.SaveChangesAsync(ct);
         await EnsureConflictFree(userId, ct);
         await EnsureCovered(actorGrants, (await access.GetGrantsAsync(userId, ct)).Except(oldGrants), ct);
         await EnsureLastAdmin(ct);
+        if (removed.Any(x => x.IsPrimary))
+        {
+            if (removed.Any(x => x.RoleId == IdentityRoles.AdminId))
+                await EnsureLastPrimaryAdmin(ct);
+            await RevokeUserRefreshTokens(userId, ct);
+        }
         var after = await ReadUser(userId, ct);
         AddAudit(actorId, traceId, "user.assignments.replace", "user", userId, new { before.Assignments }, new { after.Assignments });
         await Commit(tx, ct);
@@ -117,19 +132,21 @@ public sealed class AccessAdministrationService(IdentityDbContext db, IEffective
 
     public async Task ResetPasswordAsync(Guid actorId, string traceId, Guid userId, string newPassword, CancellationToken ct)
     {
-        if (newPassword is null || newPassword.Length < 8 || newPassword.Length > 1024) throw new AccessException(400, "invalid_request");
+        if (newPassword is null || newPassword.Length < localOptions.Value.MinPasswordLength ||
+            newPassword.Length > LocalAuthOptions.MaxPasswordLength)
+            throw new AccessException(400, "invalid_request");
         await Authorize(actorId, PasswordReset, ct);
-        var salt = LocalIdentityProvider.GenerateSalt();
-        var hash = LocalIdentityProvider.HashPassword(newPassword, salt, 2, 65536, 4);
+        var hash = passwordHasher.Hash(newPassword);
         await using var tx = await Start(ct);
         await Authorize(actorId, PasswordReset, ct);
         await LockUser(userId, ct);
         var user = await db.Users.SingleOrDefaultAsync(x => x.Id == userId, ct) ?? throw NotFound();
         if (user.Provider != "local") throw new AccessException(409, "password_reset_not_supported");
+        if (!localOptions.Value.IsValidPassword(user.Login, newPassword)) throw new AccessException(400, "invalid_request");
         await EnsureCovered(await access.GetGrantsAsync(actorId, ct), await access.GetGrantsAsync(userId, ct), ct);
         var credentials = await db.LocalCredentials.SingleOrDefaultAsync(x => x.UserId == userId, ct) ?? throw NotFound();
         var before = new { user.CredentialVersion, PasswordChangedAt = DateTime.SpecifyKind(credentials.PasswordChangedAt, DateTimeKind.Utc), LockedUntil = credentials.LockedUntil.HasValue ? DateTime.SpecifyKind(credentials.LockedUntil.Value, DateTimeKind.Utc) : (DateTime?)null };
-        credentials.PasswordHash = hash; credentials.Salt = salt; credentials.Iterations = 2; credentials.MemorySize = 65536; credentials.Parallelism = 4;
+        credentials.PasswordHash = hash;
         credentials.PasswordChangedAt = Now(); credentials.LockedUntil = null; credentials.FailedAttempts = 0;
         user.CredentialVersion++;
         var revokedAt = Now();
@@ -186,6 +203,9 @@ public sealed class AccessAdministrationService(IdentityDbContext db, IEffective
         role.Active = false;
         await db.SaveChangesAsync(ct);
         await EnsureLastAdmin(ct);
+        if (roleId == IdentityRoles.AdminId &&
+            await db.UserRoleAssignments.AnyAsync(value => value.RoleId == roleId && value.IsPrimary, ct))
+            await EnsureLastPrimaryAdmin(ct);
         var after = await ReadRole(roleId, ct);
         AddAudit(actorId, traceId, "role.deactivate", "role", roleId, new { before.Active }, new { after.Active });
         await Commit(tx, ct);
@@ -309,7 +329,7 @@ public sealed class AccessAdministrationService(IdentityDbContext db, IEffective
         }
     }
 
-    private async Task EnsureLastAdmin(CancellationToken ct)
+    private async Task EnsureLastAdmin(CancellationToken ct, bool requirePrimary = false)
     {
         var exists = await (from user in db.Users.AsNoTracking()
                             join credentials in db.LocalCredentials.AsNoTracking() on user.Id equals credentials.UserId
@@ -317,7 +337,10 @@ public sealed class AccessAdministrationService(IdentityDbContext db, IEffective
                             join role in db.AccessRoles.AsNoTracking() on assignment.RoleId equals role.Id
                             join permission in db.RolePermissions.AsNoTracking() on role.Id equals permission.RoleId
                             where user.Active && user.Provider == "local" && role.Active && role.Duty != "security" && assignment.ScopeKind == "global" &&
-                                  AdminPermissions.Contains(permission.PermissionCode)
+                                  AdminPermissions.Contains(permission.PermissionCode) &&
+                                  (!requirePrimary || db.UserRoleAssignments.Any(primary =>
+                                      primary.UserId == user.Id && primary.IsPrimary && primary.RoleId == IdentityRoles.AdminId &&
+                                      db.AccessRoles.Any(systemRole => systemRole.Id == primary.RoleId && systemRole.Active)))
                             group permission.PermissionCode by user.Id into grants
                             where grants.Distinct().Count() == 4
                             select grants.Key).AnyAsync(ct);

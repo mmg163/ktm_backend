@@ -11,4 +11,5 @@
         <ProjectReference Include="..\Ktm.Identity.Infrastructure\Ktm.Identity.Infrastructure.csproj" />
     </ItemGroup>
     <ItemGroup><Compile Include="..\Ktm.HostedServices\PostgresRegistration.cs" Link="Configuration\PostgresRegistration.cs" /></ItemGroup>
+    <ItemGroup><InternalsVisibleTo Include="Ktm.Api.IntegrationTests" /></ItemGroup>
 </Project>

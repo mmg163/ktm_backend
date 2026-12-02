@@ -85,7 +85,7 @@ internal static class AdminEndpoints
             .WithName("ListAdminPermissions").Produces<PermissionCatalog>().WithMetadata(new AdminOperation("permission.list", "permissionCatalog"));
     }
 
-    private static async ValueTask<object?> HandleErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    internal static async ValueTask<object?> HandleErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         try { return await next(context); }
         catch (AccessException error)
@@ -121,7 +121,7 @@ internal static class AdminEndpoints
         }
     }
 
-    private static Guid Actor(HttpContext context) => Guid.TryParse(context.User.FindFirst("sub")?.Value, out var id)
+    internal static Guid Actor(HttpContext context) => Guid.TryParse(context.User.FindFirst("sub")?.Value, out var id)
         ? id : throw new AccessException(401, "unauthorized");
     private static string Trace(HttpContext context) => AuthEndpoints.TraceId(context);
     private static (int Page, int Size) Pagination(int? page, int? size)

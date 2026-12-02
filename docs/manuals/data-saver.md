@@ -151,8 +151,9 @@ umask 077
 # пароль вводится скрыто; read и printf - встроенные команды bash, пароль не попадает в argv и историю
 read -rs -p 'пароль ktm_app: ' P && printf '%s' "$P" > secrets/ktm_app_password; unset P; echo
 read -rs -p 'пароль ktm_migrator: ' P && printf '%s' "$P" > secrets/ktm_migrator_password; unset P; echo
-sudo chown 1654:1654 secrets/ktm_app_password secrets/ktm_migrator_password   # владелец - uid пользователя контейнера
-chmod 0400 secrets/ktm_app_password secrets/ktm_migrator_password
+# Поместите действующий подписывающий ключ Identity API в secrets/jwt_signing_key.
+sudo chown 1654:1654 secrets/ktm_app_password secrets/ktm_migrator_password secrets/jwt_signing_key
+chmod 0400 secrets/ktm_app_password secrets/ktm_migrator_password secrets/jwt_signing_key
 docker compose up -d --build             # сначала migrate (разово), затем data-saver
 docker compose logs migrate              # ход миграции; при ошибке data-saver не стартует
 docker compose ps                        # STATUS должен стать "healthy" (это только liveness, см. ниже)
@@ -544,10 +545,7 @@ kafka-console-consumer.sh --bootstrap-server <kafka-host>:9092 --topic ktm.event
 запуск даёт `written = 0`, `duplicates = N`. Задача **ничего не публикует** в `rejected`/`dlq` и не коммитит offset (рабочая группа `ktm-data-saver` не затрагивается): снова
 не записанные и отбракованные сообщения попадают в отчёт (координаты, стадия, код причины, без тел). Правила берутся из текущего снимка работающего сервиса.
 
-**Защита.** `/admin/*` (API, `/admin/ui/`, `/admin/swagger`, `/admin/openapi/v1.json`) работает на порту health **без аутентификации** (решение лида, принятый риск R-8):
-любой, кто достучался до порта, может запустить повторную обработку. **Требование к деплою: не публиковать `/admin` наружу** - ни через ingress, reverse proxy или
-внешний периметр, ни портом контейнера на внешнем интерфейсе (допустимо `127.0.0.1:<port>`); в `docker-compose.yml` порт Data Saver сейчас не опубликован. Проверка: изнутри
-контура проверяйте конфигурацию ingress и доступность порта извне, без вызова admin API/UI. Смягчение: одна задача одновременно, предел `MaxRateLimit`, права `ktm_app` (`SELECT, INSERT`), аудит запуска и отмены в лог.
+**Защита.** `/admin` работает на порту health во внутреннем контуре. Все маршруты `/admin/v1/reprocessing/jobs*` проверяют access JWT и актуальную основную роль `admin`. Для получения `accessToken` выполните `POST /api/v1/auth/login` в KTM API. `401` означает отсутствие действующего токена, `403` означает запрет роли или необходимость смены пароля. Проверьте конфигурацию ingress и публикацию портов при выкладке. [ADR-0011](../adr/0011-local-auth-roles-and-data-scope.md)
 
 Адрес ниже - `http://<data-saver-host>:8080` (порт `DataSaver__Health__Port`, внутренняя сеть; в образе `curl` нет, вызывайте с хоста оператора).
 
@@ -565,31 +563,32 @@ kafka-console-consumer.sh --bootstrap-server <kafka-host>:9092 --topic ktm.event
 
 ```bash
 BASE='http://data-saver-host:8080' # замените адрес на внутренний адрес сервиса
+read -rs -p 'Access token администратора: ' KTM_DATA_SAVER_ADMIN_TOKEN
 
 # dlq целиком (после починки причины); заголовок X-Requested-By необязателен, до 64 печатных символов, идёт в аудит-лог
-curl -sS -i -X POST "$BASE/admin/v1/reprocessing/jobs" -H 'Content-Type: application/json' \
+curl -sS -i -X POST "$BASE/admin/v1/reprocessing/jobs" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -H 'X-Requested-By: ivanov' -d '{"source":"dlq"}'
 
 # dlq только с одним кодом причины
-curl -sS -X POST "$BASE/admin/v1/reprocessing/jobs" -H 'Content-Type: application/json' \
+curl -sS -X POST "$BASE/admin/v1/reprocessing/jobs" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"source":"dlq","reason":"unexpected_error"}'
 
 # rejected (например, после выключения правила), с ограничением скорости
-curl -sS -X POST "$BASE/admin/v1/reprocessing/jobs" -H 'Content-Type: application/json' \
+curl -sS -X POST "$BASE/admin/v1/reprocessing/jobs" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"source":"rejected","reason":"<reason_code правила>","maxRate":100}'
 
 # raw за период (по Kafka-timestamp сообщения, оба края обязательны)
-curl -sS -X POST "$BASE/admin/v1/reprocessing/jobs" -H 'Content-Type: application/json' \
+curl -sS -X POST "$BASE/admin/v1/reprocessing/jobs" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"source":"raw","topic":"ktm.events.raw.skud","from":"2026-11-24T08:00:00Z","to":"2026-11-24T09:00:00Z"}'
 
 # статус и прогресс (id - из ответа 202 / заголовка Location)
-curl -sS "$BASE/admin/v1/reprocessing/jobs/<id>"
+curl -sS "$BASE/admin/v1/reprocessing/jobs/<id>" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN"
 
 # отчёт: сообщения, которые снова не записаны или отбракованы (без тел)
-curl -sS "$BASE/admin/v1/reprocessing/jobs/<id>/report?limit=100&offset=0"
+curl -sS "$BASE/admin/v1/reprocessing/jobs/<id>/report?limit=100&offset=0" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN"
 
 # отмена активной задачи
-curl -sS -i -X POST "$BASE/admin/v1/reprocessing/jobs/<id>/cancel"
+curl -sS -i -X POST "$BASE/admin/v1/reprocessing/jobs/<id>/cancel" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN"
 ```
 
 Коды ответов запуска: `202` - задача принята (опрашивайте статус); `400` - неверные параметры (в `errors` имена полей: неизвестный `source`, время без `Z`,
@@ -601,7 +600,7 @@ curl -sS -i -X POST "$BASE/admin/v1/reprocessing/jobs/<id>/cancel"
 `internal`; задачу можно запустить заново, она идемпотентна), `Cancelled`. В статусе: `read`, `skippedByFilter`, `written`, `duplicates`, `rejectedAgain{reason}`, `failedAgain`, прогресс по партициям,
 оценка времени.
 
-**Админка** `http://<data-saver-host>:8080/admin/ui/`: меню строится по `/admin/v1/sections`; раздел «Повторная обработка» - форма запуска (источник, период в UTC, причина, скорость), **диалог
+**Админка** `http://<data-saver-host>:8080/admin/ui/`: введите access-токен администратора. После перезагрузки страницы или истечения срока введите действующий токен снова. Меню строится по `/admin/v1/sections`; раздел «Повторная обработка» - форма запуска (источник, период в UTC, причина, скорость), **диалог
 подтверждения** с итоговыми параметрами, список задач, прогресс (обновление раз в 2 с), отчёт с подгрузкой, отмена с подтверждением. Страница без внешних скриптов и шрифтов,
 данные в браузере не хранятся. **Swagger UI** - `/admin/swagger`, документ - `/admin/openapi/v1.json` (отключаются `DataSaver__Admin__SwaggerEnabled=false`).
 Снимок документа и `.http`-примеры - `docs/api/data-saver-admin.openapi.json`, `docs/api/data-saver-admin.http`.

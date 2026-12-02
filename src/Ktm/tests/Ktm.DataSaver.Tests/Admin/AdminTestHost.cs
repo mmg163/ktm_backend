@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Ktm.DataSaver.Application.Decoding;
@@ -8,6 +9,8 @@ using Ktm.DataSaver.Application.Resilience;
 using Ktm.DataSaver.Tests.Reprocessing;
 using Ktm.HostedServices.Admin;
 using Ktm.HostedServices.Configuration;
+using Ktm.Identity.Application;
+using Ktm.Identity.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -17,6 +20,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Ktm.DataSaver.Tests.Admin;
 
@@ -38,6 +43,11 @@ internal sealed class FakeReplaySource(Func<ReprocessRequest, ReplayOpenResult> 
 /// </summary>
 internal sealed class AdminTestHost : IAsyncDisposable
 {
+    private static readonly Guid UserId = Guid.Parse("cd95ce24-48c6-4791-9c52-72b8d502fb34");
+    private static readonly IdentitySigningKey SigningKey = new("data-saver-test", new byte[32]);
+    private static readonly IdentityTokenSettings TokenSettings = new("data-saver-test", "data-saver-test",
+        TimeSpan.FromMinutes(15), TimeSpan.FromDays(14), [SigningKey]);
+
     private readonly WebApplication _app;
 
     private AdminTestHost(WebApplication app, HttpClient client, FakeReplaySource source, FakeWriter writer, FakeLogCollector logs, ReprocessJobManager manager)
@@ -62,10 +72,13 @@ internal sealed class AdminTestHost : IAsyncDisposable
 
     public IServiceProvider Services => _app.Services;
 
+    public TestSessionReader Sessions => Services.GetRequiredService<TestSessionReader>();
+
     public static async Task<AdminTestHost> StartAsync(
         Func<ReprocessRequest, ReplayOpenResult> open,
         Dictionary<string, string?>? admin = null,
-        Action<IServiceCollection>? configure = null)
+        Action<IServiceCollection>? configure = null,
+        bool authenticate = true)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -91,15 +104,52 @@ internal sealed class AdminTestHost : IAsyncDisposable
         builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new ReprocessOptions()));
         builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new Ktm.DataSaver.Infrastructure.Kafka.KafkaOptions()));
         builder.Services.AddAdmin(configuration);
+        builder.Services.AddSingleton(TokenSettings);
+        builder.Services.AddSingleton<TestSessionReader>();
+        builder.Services.AddSingleton<IIdentitySessionReader>(services => services.GetRequiredService<TestSessionReader>());
+        builder.Services.AddReprocessingAuthorization();
         builder.Services.AddBuiltInAdminSections();
         configure?.Invoke(builder.Services);
 
         var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
         app.MapAdmin();
         app.MapGet("/health/live", () => "alive");
         await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
-        return new AdminTestHost(app, new HttpClient { BaseAddress = new Uri(address) }, source, writer, logs, manager);
+        var client = new HttpClient { BaseAddress = new Uri(address) };
+        if (authenticate)
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken());
+        }
+        return new AdminTestHost(app, client, source, writer, logs, manager);
+    }
+
+    public static string CreateToken(string role = IdentityRoles.Admin, long version = 0)
+    {
+        var key = new SymmetricSecurityKey(SigningKey.Key) { KeyId = SigningKey.Kid };
+        return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = TokenSettings.Issuer,
+            Audience = TokenSettings.Audience,
+            Expires = DateTime.UtcNow.AddMinutes(15),
+            SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256),
+            Claims = new Dictionary<string, object>
+            {
+                ["sub"] = UserId.ToString(),
+                ["credential_version"] = version,
+                ["role"] = role
+            }
+        });
+    }
+
+    internal sealed class TestSessionReader : IIdentitySessionReader
+    {
+        public IdentitySessionState Snapshot { get; set; } = new(true, 0, false, IdentityRoles.Admin);
+
+        public Task<IdentitySessionState?> FindAsync(Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult<IdentitySessionState?>(userId == UserId ? Snapshot : null);
     }
 
     public async Task<HttpResponseMessage> PostJobAsync(string json, string? requestedBy = null)

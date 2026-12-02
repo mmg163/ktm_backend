@@ -35,6 +35,10 @@ public sealed class ReprocessingSection : IAdminSection
 
     public void MapEndpoints(RouteGroupBuilder group)
     {
+        group.RequireAuthorization(ReprocessingAuthorization.AdminPolicy)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         group.MapPost("/jobs", StartAsync)
             .WithName("StartReprocessingJob")
             .WithSummary("Start a reprocessing job")

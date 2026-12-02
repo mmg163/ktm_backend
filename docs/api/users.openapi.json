@@ -1,0 +1,201 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "KTM Users API",
+    "version": "v1",
+    "description": "Администрирование локальных учётных записей и их основных ролей BE-01 по ADR-0011. Совместимый административный API AUTH-05 описан в auth-admin.openapi.json."
+  },
+  "tags": [{ "name": "users" }],
+  "security": [{ "bearerAuth": [] }],
+  "paths": {
+    "/api/v1/users": {
+      "get": {
+        "tags": ["users"],
+        "operationId": "listUsers",
+        "summary": "Получить страницу локальных пользователей",
+        "x-required-policy": "AdminOnly",
+        "parameters": [
+          { "name": "q", "in": "query", "description": "Подстрока логина или имени без учёта регистра", "schema": { "type": "string", "maxLength": 200 } },
+          { "name": "role", "in": "query", "schema": { "$ref": "#/components/schemas/UserRole" } },
+          { "name": "active", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница пользователей",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserPage" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["users"],
+        "operationId": "createUser",
+        "summary": "Создать локальную учётную запись",
+        "description": "При отсутствии password сервер генерирует временный пароль, возвращает его один раз и включает обязательную смену.",
+        "x-required-policy": "AdminOnly",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateUserRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Локальная учётная запись создана",
+            "headers": {
+              "Location": { "description": "URI карточки учётной записи в совместимом административном API", "required": true, "schema": { "type": "string" }, "example": "/api/v1/admin/users/9ce004bc-4729-4cd7-9e10-3bb2cb751f5a" },
+              "Cache-Control": { "description": "no-store при выдаче временного пароля", "schema": { "type": "string" } }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreatedUser" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": {
+            "description": "Локальный логин занят без учёта регистра",
+            "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/ProblemDetails" } } }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/UserId" }],
+      "patch": {
+        "tags": ["users"],
+        "operationId": "updateUser",
+        "summary": "Изменить локальную учётную запись",
+        "description": "Отсутствующее поле сохраняет значение. Явное employeeId=null снимает привязку. Смена роли и деактивация отзывают refresh-семейства в той же транзакции.",
+        "x-required-policy": "AdminOnly",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateUserRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Обновлённая учётная запись",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/User" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "Самодеактивация, понижение собственной роли, потеря последнего активного администратора или конфликт обязанностей",
+            "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/ProblemDetails" } } }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/reset-password": {
+      "parameters": [{ "$ref": "#/components/parameters/UserId" }],
+      "post": {
+        "tags": ["users"],
+        "operationId": "resetUserPassword",
+        "summary": "Заменить пароль временным",
+        "description": "Генерирует новый временный пароль, включает обязательную смену, снимает блокировку и отзывает старые сессии.",
+        "x-required-policy": "AdminOnly",
+        "responses": {
+          "200": {
+            "description": "Временный пароль выдан один раз",
+            "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "enum": ["no-store"] } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResetPasswordResponse" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
+    },
+    "parameters": {
+      "UserId": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Неверные параметры, роль или пароль, сотрудник отсутствует либо уже привязан",
+        "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/HttpValidationProblemDetails" } } }
+      },
+      "Unauthorized": {
+        "description": "Требуется действующий Bearer JWT",
+        "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/ProblemDetails" } } }
+      },
+      "Forbidden": {
+        "description": "Доступ запрещён политикой или требуется сменить временный пароль",
+        "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/ProblemDetails" } } }
+      },
+      "NotFound": {
+        "description": "Локальная учётная запись отсутствует",
+        "content": { "application/problem+json": { "schema": { "$ref": "auth.openapi.json#/components/schemas/ProblemDetails" } } }
+      }
+    },
+    "schemas": {
+      "UserRole": { "type": "string", "enum": ["employee", "hr", "manager", "executive", "admin"] },
+      "User": {
+        "type": "object",
+        "required": ["id", "login", "name", "role", "employeeId", "active", "lastLoginAt", "mustChangePassword"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "login": { "type": "string" },
+          "name": { "type": "string" },
+          "role": { "$ref": "auth.openapi.json#/components/schemas/IdentityRole" },
+          "employeeId": { "type": "string", "format": "uuid", "nullable": true },
+          "active": { "type": "boolean" },
+          "lastLoginAt": { "type": "string", "format": "date-time", "nullable": true },
+          "mustChangePassword": { "type": "boolean" }
+        }
+      },
+      "UserPage": {
+        "type": "object",
+        "required": ["items", "total", "page", "pageSize"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/User" } },
+          "total": { "type": "integer", "minimum": 0 },
+          "page": { "type": "integer", "minimum": 1 },
+          "pageSize": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "CreateUserRequest": {
+        "type": "object",
+        "required": ["login", "name", "role"],
+        "properties": {
+          "login": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "role": { "$ref": "#/components/schemas/UserRole" },
+          "employeeId": { "type": "string", "format": "uuid", "nullable": true },
+          "password": { "type": "string", "format": "password", "maxLength": 1024, "writeOnly": true, "description": "Минимум 8 символов по умолчанию. При отсутствии генерируется временный пароль." }
+        }
+      },
+      "UpdateUserRequest": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "role": { "$ref": "#/components/schemas/UserRole" },
+          "employeeId": { "type": "string", "format": "uuid", "nullable": true },
+          "active": { "type": "boolean" }
+        }
+      },
+      "CreatedUser": {
+        "allOf": [
+          { "$ref": "#/components/schemas/User" },
+          {
+            "type": "object",
+            "properties": {
+              "temporaryPassword": { "type": "string", "format": "password", "description": "Одноразово выдаётся при создании без заданного пароля" }
+            }
+          }
+        ]
+      },
+      "ResetPasswordResponse": {
+        "type": "object",
+        "required": ["temporaryPassword"],
+        "properties": { "temporaryPassword": { "type": "string", "format": "password" } }
+      }
+    }
+  }
+}

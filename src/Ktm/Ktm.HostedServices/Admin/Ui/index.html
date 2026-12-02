@@ -12,6 +12,12 @@
     <h1>КТМ Data Saver</h1>
     <nav id="menu" aria-label="Разделы"></nav>
 </header>
+<form id="authorization" autocomplete="off">
+    <label for="access-token">Access-токен администратора</label>
+    <input id="access-token" type="password" autocomplete="off" spellcheck="false" required>
+    <button type="submit">Применить</button>
+    <button type="reset">Удалить токен</button>
+</form>
 <main id="content"></main>
 <div id="fatal" class="error" hidden></div>
 <script type="module" src="app.js"></script>

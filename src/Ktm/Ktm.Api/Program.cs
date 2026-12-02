@@ -132,6 +132,7 @@ if (identityEnabled)
     app.UseAuthorization();
     app.MapAuthEndpoints();
     app.MapAdminEndpoints();
+    app.MapUsersEndpoints();
     app.MapDirectoryAndAuditEndpoints();
 }
 

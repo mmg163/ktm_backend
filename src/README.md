@@ -381,30 +381,31 @@ Health (порт `DataSaver__Health__Port`, внутренняя сеть, бе�
 
 ### 8.2. Повторная обработка через admin-API
 
-> **ВНИМАНИЕ: `/admin` работает на порту health без аутентификации (решение лида, принятый риск R-8).** Любой, кто достучался до порта, может запустить повторную обработку.
-> Не публикуйте `/admin` наружу (ingress, reverse proxy, внешний периметр, `ports:` на внешнем интерфейсе); доступ только из внутренней сети. Это требование к деплою и пункт приёмки.
+Маршруты повторной обработки требуют действующий access JWT с основной ролью `admin`. Получите `accessToken` через `POST /api/v1/auth/login` в KTM API. Без подходящего токена API возвращает `401` или `403`.
+Сохраняйте доступ к `/admin` внутри доверенного контура и учитывайте это в настройках ingress, reverse proxy и публикации портов.
 
 Задача асинхронная, одна одновременно, идёт в процессе сервиса, идемпотентна (повторный запуск: `written = 0`), ничего не публикует в топики и не коммитит offset. Адрес -
 `http://<data-saver-host>:8080` (`DataSaver__Health__Port`).
 
 ```bash
 BASE='http://data-saver-host:8080' # замените адрес на внутренний адрес сервиса
+read -rs -p 'Access token администратора: ' KTM_DATA_SAVER_ADMIN_TOKEN
 
 # dlq (после исправления причины)
-curl -sS -i -X POST "$BASE/admin/v1/reprocessing/jobs" -H 'Content-Type: application/json' -d '{"source":"dlq"}'
+curl -sS -i -X POST "$BASE/admin/v1/reprocessing/jobs" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{"source":"dlq"}'
 
 # rejected (например, после выключения правила), одна причина, не быстрее 100 соб/с
-curl -sS -X POST "$BASE/admin/v1/reprocessing/jobs" -H 'Content-Type: application/json' \
+curl -sS -X POST "$BASE/admin/v1/reprocessing/jobs" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"source":"rejected","reason":"<reason_code>","maxRate":100}'
 
 # raw за период [from, to) по Kafka-timestamp, UTC с Z, оба обязательны
-curl -sS -X POST "$BASE/admin/v1/reprocessing/jobs" -H 'Content-Type: application/json' \
+curl -sS -X POST "$BASE/admin/v1/reprocessing/jobs" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"source":"raw","topic":"ktm.events.raw.skud","from":"2026-11-24T08:00:00Z","to":"2026-11-24T09:00:00Z"}'
 
-curl -sS "$BASE/admin/v1/reprocessing/jobs/<id>"                                  # статус и прогресс
-curl -sS "$BASE/admin/v1/reprocessing/jobs/<id>/report?limit=100&offset=0"        # отчёт (только после завершения; без тел)
-curl -sS -i -X POST "$BASE/admin/v1/reprocessing/jobs/<id>/cancel"                # отмена
-curl -sS "$BASE/admin/v1/reprocessing/jobs"                                       # последние 10 задач
+curl -sS "$BASE/admin/v1/reprocessing/jobs/<id>" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN"
+curl -sS "$BASE/admin/v1/reprocessing/jobs/<id>/report?limit=100&offset=0" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN"
+curl -sS -i -X POST "$BASE/admin/v1/reprocessing/jobs/<id>/cancel" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN"
+curl -sS "$BASE/admin/v1/reprocessing/jobs" -H "Authorization: Bearer $KTM_DATA_SAVER_ADMIN_TOKEN"
 ```
 
 - Для `raw` выберите `topic`: `ktm.events.raw.skud`, `ktm.events.raw.cv` или `ktm.events.raw.1c-do`. При regex в `DataSaver__Kafka__Topic` поле обязательно; при конкретном имени прежний запрос без `topic` продолжает работать. Для `dlq` и `rejected` поле запрещено.

@@ -6,7 +6,7 @@ using NpgsqlTypes;
 
 namespace Ktm.Identity.Infrastructure;
 
-internal sealed class UserStore(IdentityDbContext db) : IUserStore
+internal sealed class UserStore(IdentityDbContext db, IIdentitySessionReader sessions) : IUserStore
 {
     public async Task<IdentityUser?> UpsertOnLoginAsync(string provider, string externalId, string login,
         string displayName, IReadOnlyList<string> groups, DateTimeOffset now, CancellationToken cancellationToken)
@@ -15,6 +15,19 @@ internal sealed class UserStore(IdentityDbContext db) : IUserStore
         var groupArray = groups.ToArray();
         var timestamp = IdentityTime.ToDatabase(now);
         var lastLoginParameter = new NpgsqlParameter("last_login_at", NpgsqlDbType.Timestamp) { Value = timestamp };
+        if (provider == "local")
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE ktm.users SET last_login_at = {lastLoginParameter}
+                WHERE provider = 'local' AND external_id = {externalId} AND active
+                """, cancellationToken);
+
+            var localUser = await db.Users.AsNoTracking()
+                .SingleOrDefaultAsync(value => value.Provider == "local" && value.ExternalId == externalId,
+                    cancellationToken);
+            return localUser is { Active: true } ? Map(localUser) : null;
+        }
+
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO ktm.users (id, provider, external_id, login, display_name, groups, active, last_login_at)
             VALUES ({id}, {provider}, {externalId}, {login}, {displayName}, {groupArray}, true, {lastLoginParameter})
@@ -32,12 +45,14 @@ internal sealed class UserStore(IdentityDbContext db) : IUserStore
     public async Task<IdentityUser?> FindByIdAsync(Guid id, CancellationToken cancellationToken)
     {
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(value => value.Id == id, cancellationToken);
-        return user is null ? null : Map(user);
+        var session = user is null ? null : await sessions.FindAsync(id, cancellationToken);
+        return user is null || session is null ? null : Map(user, session);
     }
 
-    internal static IdentityUser Map(UserEntity user) => new(user.Id, user.Login, user.Provider,
-        user.ExternalId, user.DisplayName, user.Groups, user.EmployeeId, user.Active,
-        user.LastLoginAt is { } lastLogin ? IdentityTime.FromDatabase(lastLogin) : null, user.CredentialVersion);
+    internal static IdentityUser Map(UserEntity user, IdentitySessionState? session = null) =>
+        new(user.Id, user.Login, user.Provider, user.ExternalId, user.DisplayName, user.Groups, user.EmployeeId,
+            session?.Active ?? user.Active, user.LastLoginAt is { } lastLogin ? IdentityTime.FromDatabase(lastLogin) : null,
+            session?.CredentialVersion ?? user.CredentialVersion, session?.Role, session?.MustChangePassword ?? false);
 }
 
 internal static class IdentityTime
@@ -46,17 +61,19 @@ internal static class IdentityTime
     public static DateTimeOffset FromDatabase(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 }
 
-internal sealed class RefreshTokenStore(IdentityDbContext db) : IRefreshTokenStore
+internal sealed class RefreshTokenStore(IdentityDbContext db, IIdentitySessionReader sessions) : IRefreshTokenStore
 {
-    public async Task<bool> CreateAsync(RefreshTokenRecord token, long? expectedCredentialVersion, CancellationToken cancellationToken)
+    public async Task<IdentityUser?> CreateAsync(RefreshTokenRecord token, long? expectedCredentialVersion, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         var user = await LockUserAsync(token.UserId, cancellationToken);
         if (user is not { Active: true } ||
             (expectedCredentialVersion is not null && user.CredentialVersion != expectedCredentialVersion))
         {
-            return false;
+            return null;
         }
+        var session = await sessions.FindAsync(user.Id, cancellationToken);
+        if (session is not { Active: true }) return null;
         db.RefreshTokens.Add(new RefreshTokenEntity
         {
             Id = token.Id,
@@ -68,7 +85,7 @@ internal sealed class RefreshTokenStore(IdentityDbContext db) : IRefreshTokenSto
         });
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return true;
+        return UserStore.Map(user, session);
     }
 
     public async Task<RefreshRotationResult> RotateAsync(byte[] tokenHash, Guid nextId, byte[] nextHash,
@@ -94,6 +111,9 @@ internal sealed class RefreshTokenStore(IdentityDbContext db) : IRefreshTokenSto
         {
             return new RefreshRotationResult(RefreshRotationStatus.Invalid);
         }
+        var session = await sessions.FindAsync(user.Id, cancellationToken);
+        if (session is not { Active: true }) return new(RefreshRotationStatus.Invalid);
+        if (session.MustChangePassword) return new(RefreshRotationStatus.PasswordChangeRequired);
 
         db.RefreshTokens.Add(new RefreshTokenEntity
         {
@@ -108,7 +128,7 @@ internal sealed class RefreshTokenStore(IdentityDbContext db) : IRefreshTokenSto
         await db.RefreshTokens.Where(value => value.Id == token.Id)
             .ExecuteUpdateAsync(update => update.SetProperty(value => value.ReplacedById, nextId), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new RefreshRotationResult(RefreshRotationStatus.Success, UserStore.Map(user));
+        return new RefreshRotationResult(RefreshRotationStatus.Success, UserStore.Map(user, session));
     }
 
     public async Task<RefreshLogoutResult> RevokeFamilyAsync(byte[] tokenHash, DateTimeOffset now,

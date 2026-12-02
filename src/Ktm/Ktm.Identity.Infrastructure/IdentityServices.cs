@@ -28,6 +28,7 @@ internal sealed class JwtAccessTokenIssuer(IdentityTokenSettings settings) : IAc
                 [JwtRegisteredClaimNames.Jti] = Guid.NewGuid().ToString()
             }
         };
+        if (user.Role is not null) descriptor.Claims.Add("role", user.Role);
         var token = new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
         return new IssuedAccessToken(token, checked((int)settings.AccessTokenLifetime.TotalSeconds));
     }

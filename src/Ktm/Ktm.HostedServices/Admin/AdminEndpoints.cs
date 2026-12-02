@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Ktm.HostedServices.Configuration;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 
@@ -8,7 +9,7 @@ namespace Ktm.HostedServices.Admin;
 /// <summary>
 /// Admin-область Data Saver на порту health (ADR-0006 п. 2.6, design Р-8): группа <c>/admin/v1</c>, реестр разделов
 /// <see cref="IAdminSection"/>, <c>GET /admin/v1/sections</c>, единый обработчик ошибок (<c>application/problem+json</c>, 5xx без текста
-/// исключения), документ OpenAPI и Swagger UI по флагу. Аутентификации нет (решение лида, R-8): защита сетевая.
+/// исключения), документ OpenAPI и Swagger UI по флагу. Задачи повторной обработки требуют Bearer администратора.
 /// </summary>
 public static class AdminEndpoints
 {
@@ -37,9 +38,30 @@ public static class AdminEndpoints
                 document.Info.Title = "Data Saver admin API";
                 document.Info.Version = "v1";
                 document.Info.Description = "Administrative area of Data Saver (ADR-0006): reprocessing of dlq, rejected and raw messages. " +
-                                            "No authentication: reachable only from the internal network, never publish it outside.";
+                                            "Reprocessing jobs require an administrator Bearer token. The area is internal to the network.";
+                document.Components ??= new OpenApiComponents();
+                document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+                document.Components.SecuritySchemes["bearerAuth"] = new OpenApiSecurityScheme
+                {
+                    Type = SecuritySchemeType.Http,
+                    Scheme = "bearer",
+                    BearerFormat = "JWT"
+                };
                 // Относительный сервер: документ не зависит от хоста запроса и совпадает со снимком в docs/api.
                 document.Servers = [new OpenApiServer { Url = "/" }];
+                return Task.CompletedTask;
+            });
+            options.AddOperationTransformer((operation, context, _) =>
+            {
+                if (context.Description.ActionDescriptor.EndpointMetadata.OfType<IAuthorizeData>()
+                    .Any(metadata => metadata.Policy == ReprocessingAuthorization.AdminPolicy))
+                {
+                    operation.Security ??= [];
+                    operation.Security.Add(new OpenApiSecurityRequirement
+                    {
+                        [new OpenApiSecuritySchemeReference("bearerAuth", context.Document)] = []
+                    });
+                }
                 return Task.CompletedTask;
             });
         });

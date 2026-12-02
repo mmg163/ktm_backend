@@ -130,6 +130,14 @@ public static class IdentityRegistration
         IConfiguration configuration, string environmentName)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.AddOptions<LocalAuthOptions>()
+            .Bind(configuration.GetSection("Identity:Local"))
+            .Validate(local => local.MinPasswordLength is > 0 and <= LocalAuthOptions.MaxPasswordLength &&
+                local.MaxFailedAttempts > 0 && local.LockoutMinutes > 0 &&
+                Argon2PasswordHasher.HasSupportedParameters(local.Argon2.MemoryKiB, local.Argon2.Iterations,
+                    local.Argon2.Parallelism), "Identity:Local password or Argon2 settings are invalid.")
+            .ValidateOnStart();
+        services.TryAddSingleton<IPasswordHasher, Argon2PasswordHasher>();
         services.AddOptions<IdentityConfiguration>()
             .Configure(options => IdentityConfigurationReader.Bind(options, configuration))
             .ValidateOnStart();
@@ -162,8 +170,12 @@ public static class IdentityRegistration
             };
         });
         services.AddIdentityApplication();
+        services.AddIdentitySessionReader();
+        services.AddScoped<ILocalPasswordService, LocalPasswordService>();
         services.AddScoped<IEffectiveAccessReader, EffectiveAccessReader>();
-        services.AddScoped<IAccessAdministration, AccessAdministrationService>();
+        services.AddScoped<AccessAdministrationService>();
+        services.AddScoped<IAccessAdministration>(provider => provider.GetRequiredService<AccessAdministrationService>());
+        services.AddScoped<ILocalUsersAdministration>(provider => provider.GetRequiredService<AccessAdministrationService>());
         services.AddScoped<IUserStore, UserStore>();
         services.AddScoped<IRefreshTokenStore, RefreshTokenStore>();
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();

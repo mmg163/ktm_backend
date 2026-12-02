@@ -1,11 +1,22 @@
 ### KTM Identity Auth API - примеры запросов (Rider / VS Code REST Client)
-### Контракт: docs/api/auth.openapi.json; решения: docs/adr/0009-identity-authentication.md (AUTH-01).
+### Контракт docs/api/auth.openapi.json. Решения по BE-01 в docs/adr/0011-local-auth-roles-and-data-scope.md.
 ### Порт Ktm.Api из launchSettings.json. Для ручного прогона в Development или Test
 ### задайте Identity__Providers=fake или Identity__Providers__0=fake и настройки токенов по ADR-0009.
 
 @baseUrl = http://localhost:5143
 @accessToken = <accessToken из ответа login>
 @refreshToken = <refreshToken из ответа login>
+@demoPassword = <демо-пароль из настройки seed>
+@temporaryAccessToken = <accessToken пользователя с временным паролем>
+@temporaryRefreshToken = <refreshToken пользователя с временным паролем>
+@temporaryPassword = <temporaryPassword из ответа создания или сброса>
+@newPassword = <новый пароль пользователя>
+
+### Локальный вход → 200. Используйте Identity__Providers=local.
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "login": "demo.hr", "secret": "{{demoPassword}}" }
 
 ### Вход: успех -> 200, пара токенов (expiresIn в секундах, 900 по умолчанию)
 POST {{baseUrl}}/api/v1/auth/login
@@ -65,3 +76,20 @@ GET {{baseUrl}}/api/v1/auth/me
 ### Текущий пользователь: невалидный токен -> 401
 GET {{baseUrl}}/api/v1/auth/me
 Authorization: Bearer invalid.token.value
+
+### Профиль с временным паролем → 200, mustChangePassword=true
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer {{temporaryAccessToken}}
+
+### Refresh с временным паролем → 403 /problems/password-change-required
+POST {{baseUrl}}/api/v1/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{temporaryRefreshToken}}" }
+
+### Смена пароля → 204. Выполните вход с новым паролем.
+POST {{baseUrl}}/api/v1/auth/change-password
+Authorization: Bearer {{temporaryAccessToken}}
+Content-Type: application/json
+
+{ "currentPassword": "{{temporaryPassword}}", "newPassword": "{{newPassword}}" }
