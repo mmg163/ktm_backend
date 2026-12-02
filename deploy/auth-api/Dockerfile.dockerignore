@@ -1,0 +1,13 @@
+**
+!src/
+!src/Ktm/
+!src/Ktm/**
+src/Ktm/**/bin/
+src/Ktm/**/obj/
+src/Ktm/tests/
+!docs/
+!docs/api/
+!docs/api/**
+!deploy/
+!deploy/auth-api/
+!deploy/auth-api/entrypoint.sh

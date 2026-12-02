@@ -13,7 +13,8 @@ public sealed record IdentityAuthResult(
     IdentityAuthStatus Status,
     string? ExternalId = null,
     string? DisplayName = null,
-    IReadOnlyList<string>? Groups = null);
+    IReadOnlyList<string>? Groups = null,
+    long? CredentialVersion = null);
 
 public interface IIdentityProvider
 {
@@ -32,7 +33,8 @@ public sealed record IdentityUser(
     IReadOnlyList<string> Groups,
     Guid? EmployeeId,
     bool Active,
-    DateTimeOffset? LastLoginAt);
+    DateTimeOffset? LastLoginAt,
+    long CredentialVersion = 0);
 
 public interface IUserStore
 {
@@ -69,7 +71,7 @@ public sealed record RefreshLogoutResult(IdentityUser? User = null);
 
 public interface IRefreshTokenStore
 {
-    Task CreateAsync(RefreshTokenRecord token, CancellationToken cancellationToken);
+    Task<bool> CreateAsync(RefreshTokenRecord token, long? expectedCredentialVersion, CancellationToken cancellationToken);
 
     Task<RefreshRotationResult> RotateAsync(
         byte[] tokenHash,

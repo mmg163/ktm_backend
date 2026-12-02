@@ -24,6 +24,7 @@ internal sealed class JwtAccessTokenIssuer(IdentityTokenSettings settings) : IAc
                 [JwtRegisteredClaimNames.Name] = user.DisplayName,
                 ["provider"] = user.Provider,
                 ["groups"] = user.Groups.ToArray(),
+                ["credential_version"] = user.CredentialVersion,
                 [JwtRegisteredClaimNames.Jti] = Guid.NewGuid().ToString()
             }
         };

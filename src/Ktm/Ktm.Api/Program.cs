@@ -4,6 +4,7 @@ using Ktm.Directory.Infrastructure;
 using Ktm.Identity.Infrastructure;
 using Ktm.HostedServices;
 using Ktm.Api.Authentication;
+using Ktm.Api.Access;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.OpenApi;
 
@@ -39,6 +40,18 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer((operation, context, _) =>
     {
         var metadata = context.Description.ActionDescriptor.EndpointMetadata;
+        var adminOperation = metadata.OfType<AdminOperation>().FirstOrDefault();
+        if (adminOperation?.Action is "audit.list" or "directory.employee.list" && operation.Parameters is not null)
+        {
+            foreach (var parameter in operation.Parameters)
+            {
+                if (parameter is not OpenApiParameter mutableParameter) continue;
+                if (parameter.Name is "page" or "pageSize")
+                    mutableParameter.Schema = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int32", Minimum = "1", Maximum = parameter.Name == "pageSize" ? "100" : null };
+                else if (parameter.Name == "eventId")
+                    mutableParameter.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" };
+            }
+        }
         if (metadata.OfType<IAuthorizeData>().Any() && !metadata.OfType<IAllowAnonymous>().Any())
         {
             operation.Security ??= [];
@@ -72,6 +85,12 @@ if (identityEnabled)
 
 var app = builder.Build();
 
+if (args.Length > 0 && args[0] == "access-policy")
+{
+    await AccessPolicyOperator.RunAsync(app.Services, args, CancellationToken.None);
+    return;
+}
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
@@ -84,8 +103,34 @@ app.UseHttpsRedirection();
 if (identityEnabled)
 {
     app.UseAuthentication();
+    app.Use(async (context, next) =>
+    {
+        try
+        {
+            await next(context);
+        }
+        catch (BadHttpRequestException exception) when (exception.StatusCode == 400 &&
+            context.GetEndpoint()?.Metadata.GetMetadata<AdminOperation>() is not null && !context.Response.HasStarted)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        }
+        if (context.Response.StatusCode == 400 && !context.Response.HasStarted &&
+            context.GetEndpoint()?.Metadata.GetMetadata<AdminOperation>() is not null)
+        {
+            await Results.ValidationProblem(new Dictionary<string, string[]>(),
+                extensions: new Dictionary<string, object?>
+                {
+                    ["code"] = "validation_failed",
+                    ["traceId"] = AuthEndpoints.TraceId(context)
+                }).ExecuteAsync(context);
+        }
+        if (!context.Items.ContainsKey("AdminAuditFailureRecorded") && context.Response.StatusCode is 400 or 401)
+            await AdminEndpoints.RecordFailureAsync(context, context.Response.StatusCode == 401 ? "unauthorized" : "validation_failed");
+    });
     app.UseAuthorization();
     app.MapAuthEndpoints();
+    app.MapAdminEndpoints();
+    app.MapDirectoryAndAuditEndpoints();
 }
 
 app.Run();
