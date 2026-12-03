@@ -5,6 +5,7 @@ using Ktm.Identity.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Ktm.Identity.Infrastructure;
 
@@ -121,10 +122,24 @@ public sealed partial class AccessAdministrationService(IdentityDbContext db, IE
         await using var tx = await Start(ct);
         await Authorize(actorId, UserManage, ct);
         var before = await ReadUser(userId, ct);
-        if (employeeId is not null && !await db.Database.SqlQuery<bool>($"SELECT EXISTS(SELECT 1 FROM ktm.employees WHERE id = {employeeId}) AS \"Value\"").SingleAsync(ct)) throw NotFound();
+        if (employeeId is Guid id)
+        {
+            if (!await db.Database.SqlQuery<bool>($"SELECT EXISTS(SELECT 1 FROM ktm.employees WHERE id = {id}) AS \"Value\"").SingleAsync(ct))
+                throw NotFound();
+            if (await db.Users.AnyAsync(x => x.Id != userId && x.EmployeeId == id, ct))
+                throw new AccessException(409, "employee_already_linked");
+        }
         var user = await db.Users.SingleAsync(x => x.Id == userId, ct);
         user.EmployeeId = employeeId;
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException error) when (error.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_users_employee" })
+        {
+            throw new AccessException(409, "employee_already_linked");
+        }
         var after = await ReadUser(userId, ct);
         AddAudit(actorId, traceId, "user.employee.set", "user", userId, new { before.EmployeeId }, new { after.EmployeeId });
         await Commit(tx, ct);

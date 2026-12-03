@@ -1,0 +1,818 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "KTM Directory API",
+    "description": "Справочники BE-02. Доступ защищён политикой OrgRead. Данные подразделений фильтруются по области руководителя.",
+    "version": "v1"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "directory"
+    }
+  ],
+  "paths": {
+    "/api/v1/departments": {
+      "get": {
+        "operationId": "ListDepartments",
+        "summary": "Получить подразделения",
+        "description": "Без parentId дерево начинается с доступных корней, а плоский список включает все доступные узлы. С parentId дерево начинается с прямых дочерних узлов и включает их потомков, а плоский список содержит прямые дочерние узлы. Если родитель отсутствует или вне области, возвращается пустая коллекция. Количества относятся к активным сотрудникам и учитывают область независимо от includeInactive.",
+        "tags": [
+          "directory"
+        ],
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "Представление результата",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tree",
+                "flat"
+              ],
+              "default": "tree"
+            }
+          },
+          {
+            "name": "includeInactive",
+            "in": "query",
+            "required": false,
+            "description": "Включить неактивные подразделения",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "parentId",
+            "in": "query",
+            "required": false,
+            "description": "Показать дочерние подразделения указанного узла",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Вложенное дерево или плоский справочник",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DepartmentTreeCollection"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DepartmentFlatCollection"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/departments/{id}": {
+      "get": {
+        "operationId": "GetDepartment",
+        "summary": "Получить подразделение по UUID",
+        "description": "Содержит прямых разрешённых детей, навигационный путь с корня и связи СКУД.",
+        "tags": [
+          "directory"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "UUID подразделения",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Данные справочника",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/job-roles": {
+      "get": {
+        "operationId": "ListJobRoles",
+        "summary": "Получить должностные роли",
+        "description": "Глобальный классификатор Directory с фильтрами и пагинацией. Может содержать неактивные роли, помеченные isActive=false.",
+        "tags": [
+          "directory"
+        ],
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "description": "Категория должностной роли",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "production",
+                "itr",
+                "warehouse",
+                "support",
+                "master",
+                "aup",
+                "security",
+                "it"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Регистронезависимый поиск по коду или наименованию",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Номер страницы",
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "description": "Размер страницы",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Данные справочника",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRolePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/work-schedules": {
+      "get": {
+        "operationId": "ListWorkSchedules",
+        "summary": "Получить рабочие графики",
+        "description": "Действующие рабочие графики для формы сотрудника. Дни недели от 1 (понедельник) до 7 (воскресенье).",
+        "tags": [
+          "directory"
+        ],
+        "responses": {
+          "200": {
+            "description": "Данные справочника",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkScheduleCollection"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "DepartmentManager": {
+        "type": "object",
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "nameRaw": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "employeeId",
+          "nameRaw"
+        ]
+      },
+      "Department": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "num": {
+            "type": "integer"
+          },
+          "parentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "production",
+              "functional"
+            ]
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string",
+            "example": "/1/18/"
+          },
+          "pathNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "manager": {
+            "$ref": "#/components/schemas/DepartmentManager"
+          },
+          "employeesCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "employeesCountTotal": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "num",
+          "parentId",
+          "name",
+          "type",
+          "depth",
+          "path",
+          "pathNames",
+          "manager",
+          "employeesCount",
+          "employeesCountTotal",
+          "isActive"
+        ]
+      },
+      "DepartmentTree": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "num": {
+            "type": "integer"
+          },
+          "parentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "production",
+              "functional"
+            ]
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string",
+            "example": "/1/18/"
+          },
+          "pathNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "manager": {
+            "$ref": "#/components/schemas/DepartmentManager"
+          },
+          "employeesCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "employeesCountTotal": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DepartmentTree"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "num",
+          "parentId",
+          "name",
+          "type",
+          "depth",
+          "path",
+          "pathNames",
+          "manager",
+          "employeesCount",
+          "employeesCountTotal",
+          "isActive",
+          "children"
+        ]
+      },
+      "DepartmentTreeCollection": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DepartmentTree"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "DepartmentFlatCollection": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Department"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "DepartmentBreadcrumb": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "SkudDepartment": {
+        "type": "object",
+        "properties": {
+          "skudDepartmentId": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "mapped",
+              "needs_review",
+              "unassigned"
+            ]
+          }
+        },
+        "required": [
+          "skudDepartmentId",
+          "name",
+          "status"
+        ]
+      },
+      "DepartmentDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "num": {
+            "type": "integer"
+          },
+          "parentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "production",
+              "functional"
+            ]
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string",
+            "example": "/1/18/"
+          },
+          "pathNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "manager": {
+            "$ref": "#/components/schemas/DepartmentManager"
+          },
+          "employeesCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "employeesCountTotal": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Department"
+            }
+          },
+          "breadcrumbs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DepartmentBreadcrumb"
+            }
+          },
+          "skudDepartments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkudDepartment"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "num",
+          "parentId",
+          "name",
+          "type",
+          "depth",
+          "path",
+          "pathNames",
+          "manager",
+          "employeesCount",
+          "employeesCountTotal",
+          "isActive",
+          "children",
+          "breadcrumbs",
+          "skudDepartments"
+        ]
+      },
+      "JobRole": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "production",
+              "itr",
+              "warehouse",
+              "support",
+              "master",
+              "aup",
+              "security",
+              "it"
+            ],
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "category",
+          "isActive"
+        ]
+      },
+      "JobRolePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobRole"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "WorkSchedule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "shift",
+              "custom"
+            ]
+          },
+          "startTime": {
+            "type": "string",
+            "example": "09:00:00",
+            "nullable": true
+          },
+          "endTime": {
+            "type": "string",
+            "example": "18:00:00",
+            "nullable": true
+          },
+          "workdays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "nullable": true
+          },
+          "pattern": {
+            "type": "string",
+            "nullable": true
+          },
+          "needsReview": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "kind",
+          "startTime",
+          "endTime",
+          "workdays",
+          "pattern",
+          "needsReview"
+        ]
+      },
+      "WorkScheduleCollection": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkSchedule"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "title",
+          "status",
+          "traceId"
+        ]
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Некорректный параметр запроса",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Отсутствует или недействителен Bearer-токен",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Роль не удовлетворяет OrgRead или требуется смена пароля",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Подразделение отсутствует или находится вне области доступа",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      }
+    }
+  }
+}
