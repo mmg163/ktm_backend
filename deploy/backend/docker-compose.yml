@@ -36,6 +36,7 @@ services:
         condition: service_completed_successfully
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      OpenApi__Enabled: ${OPENAPI_ENABLED:-false}
       ASPNETCORE_HTTP_PORTS: "8080"
       Ktm__Api__Postgres__Host: ${DB_HOST:?Set DB_HOST in .env}
       Ktm__Api__Postgres__Port: ${DB_PORT:-5432}
