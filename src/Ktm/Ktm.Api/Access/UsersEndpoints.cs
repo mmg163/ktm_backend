@@ -11,16 +11,23 @@ internal static class UsersEndpoints
         var group = app.MapGroup("/api/v1/users").WithTags("users").RequireAuthorization(Policies.AdminOnly)
             .AddEndpointFilter(AdminEndpoints.HandleErrorsAsync);
         group.ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403);
-        group.MapGet("", ListAsync).WithName("ListUsers").WithSummary("List local users.")
+        group.MapGet("", ListAsync).WithName("ListUsers")
+            .WithSummary("Получить список локальных пользователей")
+            .WithDescription("Возвращает страницу учётных записей с фильтрами по роли и активности. Параметр `q` ищет по логину и имени.")
             .Produces<LocalUserPageResponse>().WithMetadata(new AdminOperation("user.list", "user"));
-        group.MapPost("", CreateAsync).WithName("CreateUser").WithSummary("Create a local user.")
+        group.MapPost("", CreateAsync).WithName("CreateUser")
+            .WithSummary("Создать локального пользователя")
+            .WithDescription("Создаёт учётную запись с основной ролью и необязательной связью с карточкой сотрудника. Если пароль опущен, выдаёт временный.")
             .Produces<CreatedLocalUserResponse>(201).ProducesProblem(409)
             .WithMetadata(new AdminOperation("user.create", "user"));
-        group.MapPatch("/{id:guid}", UpdateAsync).WithName("UpdateUser").WithSummary("Update a local user.")
+        group.MapPatch("/{id:guid}", UpdateAsync).WithName("UpdateUser")
+            .WithSummary("Обновить локального пользователя")
+            .WithDescription("Меняет переданные поля учётной записи, включая имя, основную роль, активность и связь с карточкой сотрудника.")
             .Produces<LocalUserResponse>().ProducesProblem(404).ProducesProblem(409)
             .WithMetadata(new AdminOperation("user.update", "user", "id"));
         group.MapPost("/{id:guid}/reset-password", ResetPasswordAsync).WithName("ResetUserPassword")
-            .WithSummary("Issue a temporary local password.").Produces<TemporaryPasswordResponse>().ProducesProblem(404)
+            .WithSummary("Выдать временный пароль")
+            .WithDescription("Сбрасывает пароль локального пользователя и возвращает временный пароль, который потребуется сменить при входе.").Produces<TemporaryPasswordResponse>().ProducesProblem(404)
             .WithMetadata(new AdminOperation("user.reset_password", "user", "id"));
     }
 
