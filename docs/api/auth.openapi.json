@@ -13,7 +13,7 @@
   "tags": [
     {
       "name": "auth",
-      "description": "Вход, обновление токенов, выход, текущий пользователь"
+      "description": "Вход, обновление токенов, выход, текущий пользователь и смена пароля"
     }
   ],
   "paths": {
@@ -81,7 +81,7 @@
       "post": {
         "tags": ["auth"],
         "summary": "Обновление пары токенов",
-        "description": "Ротирует refresh и выдаёт новый access JWT с именем и группами из сохранённого профиля. Повторное предъявление использованного или отозванного refresh отзывает всё семейство, пишет lockout и возвращает 401. Неизвестный или истёкший токен и неактивная учётная запись также дают 401.",
+        "description": "Ротирует refresh и выдаёт новый access JWT с именем и группами из сохранённого профиля и текущей основной ролью, если она назначена. Повторное предъявление использованного или отозванного refresh отзывает всё семейство, пишет lockout и возвращает 401. Неизвестный или истёкший токен и неактивная учётная запись также дают 401.",
         "operationId": "RefreshTokens",
         "requestBody": {
           "required": true,
@@ -123,6 +123,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "$ref": "#/components/responses/PasswordChangeRequired"
           },
           "413": {
             "description": "Content Too Large — тело запроса превышает 16 КиБ. Ответ без тела."
@@ -190,7 +193,7 @@
       "get": {
         "tags": ["auth"],
         "summary": "Данные текущего пользователя",
-        "description": "Требует действующий access JWT (Authorization: Bearer) и активную учётную запись. Поля id, login, provider, employeeId, lastLoginAt берутся из ktm.users. Поля name и groups берутся из предъявленного JWT, выданного при входе или refresh.",
+        "description": "Требует действующий access JWT и активную учётную запись. Возвращает текущую основную роль, область и состояние обязательной смены пароля. Имя и группы берутся из предъявленного JWT. Legacy-аккаунт без основного назначения получает role и scope со значением null.",
         "operationId": "GetCurrentUser",
         "security": [
           {
@@ -240,9 +243,53 @@
           }
         }
       }
+    },
+    "/api/v1/auth/change-password": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Сменить собственный локальный пароль",
+        "description": "Доступен локальному пользователю с действующим access JWT, в том числе в режиме обязательной смены. После успеха сервер отзывает прежние сессии. Для продолжения клиент входит с новым паролем.",
+        "operationId": "ChangePassword",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ChangePasswordRequest" }
+            }
+          }
+        },
+        "responses": {
+          "204": { "description": "Пароль изменён" },
+          "400": {
+            "description": "Некорректное тело или пароль нарушает политику",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/HttpValidationProblemDetails" } } }
+          },
+          "401": {
+            "description": "Неверный текущий пароль или недействующий access JWT",
+            "headers": { "WWW-Authenticate": { "schema": { "type": "string", "enum": ["Bearer"] } } },
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          },
+          "403": {
+            "description": "Учётная запись использует внешний провайдер",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+          }
+        }
+      }
     }
   },
   "components": {
+    "responses": {
+      "PasswordChangeRequired": {
+        "description": "Для продолжения нужно сменить временный пароль",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/ProblemDetails" },
+            "example": { "type": "/problems/password-change-required", "title": "Password change required", "status": 403, "traceId": "example" }
+          }
+        }
+      }
+    },
     "securitySchemes": {
       "bearerAuth": {
         "type": "http",
@@ -252,6 +299,31 @@
       }
     },
     "schemas": {
+      "ChangePasswordRequest": {
+        "type": "object",
+        "required": ["currentPassword", "newPassword"],
+        "properties": {
+          "currentPassword": { "type": "string", "format": "password", "minLength": 1, "maxLength": 1024, "writeOnly": true },
+          "newPassword": { "type": "string", "format": "password", "minLength": 1, "maxLength": 1024, "writeOnly": true, "description": "Минимальная длина по умолчанию 8 символов. Пароль отличается от логина без учёта регистра." }
+        }
+      },
+      "IdentityRole": {
+        "type": "string",
+        "nullable": true,
+        "enum": ["employee", "hr", "manager", "executive", "admin", null]
+      },
+      "AccessScope": {
+        "type": "object",
+        "nullable": true,
+        "description": "Для self возвращается employeeId. Значение null означает отсутствие доступа к объектам. Для departments возвращаются UUID корней в departmentIds и includeDescendants=true. Пустой departmentIds соответствует пустой области. Для all возвращается только kind. Legacy-аккаунт без основной роли получает null.",
+        "required": ["kind"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["self", "departments", "all"] },
+          "employeeId": { "type": "string", "format": "uuid", "nullable": true },
+          "departmentIds": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+          "includeDescendants": { "type": "boolean", "enum": [true] }
+        }
+      },
       "LoginRequest": {
         "type": "object",
         "required": ["login", "secret"],
@@ -298,7 +370,7 @@
         "properties": {
           "accessToken": {
             "type": "string",
-            "description": "Access JWT (HS256, kid в заголовке)"
+            "description": "Access JWT (HS256, kid в заголовке). Claim role присутствует для пользователей с основным назначением."
           },
           "tokenType": {
             "type": "string",
@@ -320,7 +392,7 @@
       },
       "MeResponse": {
         "type": "object",
-        "required": ["id", "login", "provider", "name", "groups"],
+        "required": ["id", "login", "provider", "name", "groups", "role", "scope", "mustChangePassword"],
         "properties": {
           "id": {
             "type": "string",
@@ -343,8 +415,11 @@
             "items": {
               "type": "string"
             },
-            "description": "Группы из claims access-токена; маппинг в роли — AUTH-04"
+            "description": "Группы из claims access-токена, атрибут провайдера"
           },
+          "role": { "$ref": "#/components/schemas/IdentityRole" },
+          "scope": { "$ref": "#/components/schemas/AccessScope" },
+          "mustChangePassword": { "type": "boolean" },
           "employeeId": {
             "type": "string",
             "format": "uuid",

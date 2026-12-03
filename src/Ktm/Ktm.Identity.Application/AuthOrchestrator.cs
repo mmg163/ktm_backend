@@ -7,9 +7,6 @@ public sealed class AuthOrchestrator
 {
     private const int RefreshTokenBytes = 32;
     private const int RefreshTokenLength = (RefreshTokenBytes * 8 + 5) / 6;
-    private static readonly byte[] DummySalt = "Ktm.Identity.DummyVerification"u8.ToArray();
-    private static readonly byte[] DummyHash = new byte[32];
-
     private readonly IReadOnlyList<IIdentityProvider> _providers;
     private readonly IUserStore _users;
     private readonly IRefreshTokenStore _refreshTokens;
@@ -17,6 +14,7 @@ public sealed class AuthOrchestrator
     private readonly IAuditSink _audit;
     private readonly AuthOptions _options;
     private readonly TimeProvider _time;
+    private readonly IPasswordHasher _passwordHasher;
 
     public AuthOrchestrator(
         IEnumerable<IIdentityProvider> providers,
@@ -25,7 +23,8 @@ public sealed class AuthOrchestrator
         IAccessTokenIssuer accessTokens,
         IAuditSink audit,
         AuthOptions options,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IPasswordHasher passwordHasher)
     {
         var providersByName = providers.ToDictionary(provider => provider.Name, StringComparer.OrdinalIgnoreCase);
         _providers = options.Providers.Select(name => providersByName[name]).ToArray();
@@ -35,6 +34,7 @@ public sealed class AuthOrchestrator
         _audit = audit;
         _options = options;
         _time = timeProvider;
+        _passwordHasher = passwordHasher;
     }
 
     public async Task<TokenPair?> LoginAsync(
@@ -88,21 +88,26 @@ public sealed class AuthOrchestrator
             var refreshToken = GenerateRefreshToken();
             var refresh = new RefreshTokenRecord(
                 Guid.NewGuid(), user.Id, Guid.NewGuid(), Hash(refreshToken), now, now + _options.RefreshTokenLifetime);
-            if (!await _refreshTokens.CreateAsync(refresh, result.CredentialVersion, cancellationToken))
+            var sessionUser = await _refreshTokens.CreateAsync(refresh, result.CredentialVersion, cancellationToken);
+            if (sessionUser is null)
             {
                 reason = "inactive_user";
                 break;
             }
-            var access = _accessTokens.Issue(user, now);
+            user = sessionUser;
+            var access = _accessTokens.Issue(sessionUser, now);
             pair = new TokenPair(access.Value, "Bearer", access.ExpiresIn, refreshToken);
             break;
         }
 
         if (pair is null)
         {
-            VerifyDummySecret(secret);
+            if (reason is "account_not_found" or "locked")
+            {
+                _passwordHasher.VerifyUnknownPassword(secret);
+            }
             await AuditAsync("login_failure", user, login, providerName, reason, traceId, cancellationToken);
-            if (reason == "locked")
+            if (reason == "locked" && providerName != "local")
             {
                 await AuditAsync("lockout", user, login, providerName, reason, traceId, cancellationToken);
             }
@@ -121,11 +126,11 @@ public sealed class AuthOrchestrator
         return pair;
     }
 
-    public async Task<TokenPair?> RefreshAsync(string refreshToken, string? traceId, CancellationToken cancellationToken)
+    public async Task<AuthRefreshResult> RefreshAsync(string refreshToken, string? traceId, CancellationToken cancellationToken)
     {
         if (!IsRefreshTokenFormatValid(refreshToken))
         {
-            return null;
+            return new();
         }
 
         var now = _time.GetUtcNow();
@@ -137,16 +142,21 @@ public sealed class AuthOrchestrator
         {
             await AuditAsync("lockout", result.User, result.User?.Login, result.User?.Provider,
                 "refresh_reuse", traceId, cancellationToken);
-            return null;
+            return new();
+        }
+
+        if (result.Status == RefreshRotationStatus.PasswordChangeRequired)
+        {
+            return new(MustChangePassword: true);
         }
 
         if (result.Status != RefreshRotationStatus.Success || result.User is not { Active: true } user)
         {
-            return null;
+            return new();
         }
 
         var access = _accessTokens.Issue(user, now);
-        return new TokenPair(access.Value, "Bearer", access.ExpiresIn, nextToken);
+        return new(new TokenPair(access.Value, "Bearer", access.ExpiresIn, nextToken));
     }
 
     public async Task LogoutAsync(string refreshToken, string? traceId, CancellationToken cancellationToken)
@@ -169,7 +179,8 @@ public sealed class AuthOrchestrator
             return null;
         }
 
-        return new CurrentUser(user.Id, user.Login, user.Provider, name, groups, user.EmployeeId, user.LastLoginAt);
+        return new CurrentUser(user.Id, user.Login, user.Provider, name, groups, user.EmployeeId,
+            user.LastLoginAt, user.Role, user.MustChangePassword);
     }
 
     private Task AuditAsync(
@@ -212,10 +223,4 @@ public sealed class AuthOrchestrator
 
     private static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
 
-    private static void VerifyDummySecret(string secret)
-    {
-        var actual = Rfc2898DeriveBytes.Pbkdf2(secret, DummySalt, 10_000, HashAlgorithmName.SHA256, 32);
-        CryptographicOperations.FixedTimeEquals(actual, DummyHash);
-        CryptographicOperations.ZeroMemory(actual);
-    }
 }

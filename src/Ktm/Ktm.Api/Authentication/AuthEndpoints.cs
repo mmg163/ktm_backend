@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ktm.Identity.Application;
+using Ktm.Shared;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Ktm.Api.Authentication;
@@ -11,12 +13,18 @@ internal static class AuthEndpoints
     public static RouteGroupBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/auth").WithTags("auth");
-        group.MapPost("/login", LoginAsync).WithName("Login");
+        group.MapPost("/login", LoginAsync).WithName("Login").AllowAnonymous();
         group.MapPost("/refresh", RefreshAsync).WithName("RefreshTokens")
+            .AllowAnonymous().Produces<TokenPair>().ProducesProblem(403)
             .WithMetadata(new RequestSizeLimitAttribute(16 * 1024));
         group.MapPost("/logout", LogoutAsync).WithName("Logout")
+            .AllowAnonymous()
             .WithMetadata(new RequestSizeLimitAttribute(16 * 1024));
-        group.MapGet("/me", MeAsync).WithName("GetCurrentUser").RequireAuthorization();
+        group.MapGet("/me", MeAsync).WithName("GetCurrentUser").RequireAuthorization(Policies.PasswordSetup)
+            .Produces<MeResponse>().ProducesProblem(401);
+        group.MapPost("/change-password", ChangePasswordAsync).WithName("ChangePassword").RequireAuthorization(Policies.PasswordSetup)
+            .WithSummary("Change the current user's local password.")
+            .Produces(StatusCodes.Status204NoContent).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403);
         return group;
     }
 
@@ -37,8 +45,9 @@ internal static class AuthEndpoints
         Validate(request.RefreshToken, "refreshToken", null, errors);
         if (errors.Count != 0) return ValidationProblem(errors, context);
 
-        var tokens = await auth.RefreshAsync(request.RefreshToken!, TraceId(context), cancellationToken);
-        return tokens is null ? Unauthorized(context) : Results.Ok(tokens);
+        var result = await auth.RefreshAsync(request.RefreshToken!, TraceId(context), cancellationToken);
+        if (result.MustChangePassword) return PasswordChangeRequired(context);
+        return result.Tokens is null ? Unauthorized(context) : Results.Ok(result.Tokens);
     }
 
     private static async Task<IResult> LogoutAsync(LogoutRequest request, AuthOrchestrator auth, HttpContext context, CancellationToken cancellationToken)
@@ -51,15 +60,63 @@ internal static class AuthEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> MeAsync(AuthOrchestrator auth, HttpContext context, CancellationToken cancellationToken)
+    private static async Task<IResult> MeAsync(AuthOrchestrator auth, IAccessScopeAccessor scopes,
+        HttpContext context, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(context.User.FindFirst("sub")?.Value, out var userId)) return BearerUnauthorized(context);
         var name = context.User.FindFirst("name")?.Value ?? string.Empty;
         var groups = context.User.FindAll("groups").Select(claim => claim.Value).ToArray();
         var user = await auth.GetCurrentUserAsync(userId, name, groups, cancellationToken);
-        return user is null ? BearerUnauthorized(context) : Results.Ok(new MeResponse(user.Id, user.Login, user.Provider,
-            user.Name, user.Groups, user.EmployeeId, user.LastLoginAt));
+        if (user is null) return BearerUnauthorized(context);
+        var scope = await scopes.GetAsync(cancellationToken);
+        return Results.Ok(new MeResponse(user.Id, user.Login, user.Provider,
+            user.Name, user.Groups, user.EmployeeId, user.LastLoginAt, user.Role, DescribeScope(scope), user.MustChangePassword));
     }
+
+    private static IReadOnlyDictionary<string, object?>? DescribeScope(IAccessScope? scope) => scope?.Kind switch
+    {
+        ScopeKind.Self => new Dictionary<string, object?> { ["kind"] = "self", ["employeeId"] = scope.OnlyEmployeeId },
+        ScopeKind.Departments => new Dictionary<string, object?>
+        {
+            ["kind"] = "departments", ["departmentIds"] = scope.DepartmentIds, ["includeDescendants"] = true
+        },
+        ScopeKind.All => new Dictionary<string, object?> { ["kind"] = "all" },
+        _ => null
+    };
+
+    private static async Task<IResult> ChangePasswordAsync(ChangePasswordRequest request, ILocalPasswordService passwords,
+        HttpContext context, CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        Validate(request.CurrentPassword, "currentPassword", LocalAuthOptions.MaxPasswordLength, errors);
+        Validate(request.NewPassword, "newPassword", LocalAuthOptions.MaxPasswordLength, errors);
+        if (errors.Count != 0) return ValidationProblem(errors, context);
+
+        var versionClaim = context.User.FindFirst("credential_version")?.Value;
+        long version = 0;
+        if (!Guid.TryParse(context.User.FindFirst("sub")?.Value, out var userId) ||
+            (versionClaim is not null && !long.TryParse(versionClaim, NumberStyles.None, CultureInfo.InvariantCulture, out version)))
+            return BearerUnauthorized(context);
+
+        var status = await passwords.ChangeAsync(userId, version, request.CurrentPassword!, request.NewPassword!,
+            TraceId(context), cancellationToken);
+        return status switch
+        {
+            PasswordChangeStatus.Success => Results.NoContent(),
+            PasswordChangeStatus.InvalidNewPassword => ValidationProblem(
+                new Dictionary<string, string[]> { ["newPassword"] = ["The password does not meet the local password policy."] }, context),
+            PasswordChangeStatus.UnsupportedProvider => Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                title: "Password change is unavailable for this identity provider.",
+                extensions: new Dictionary<string, object?> { ["traceId"] = TraceId(context) }),
+            _ => BearerUnauthorized(context)
+        };
+    }
+
+    internal static IResult PasswordChangeRequired(HttpContext context) => Results.Problem(
+        statusCode: StatusCodes.Status403Forbidden,
+        type: "/problems/password-change-required",
+        title: "Password change required",
+        extensions: new Dictionary<string, object?> { ["traceId"] = TraceId(context) });
 
     internal static IResult Unauthorized(HttpContext context) => Results.Problem(
         statusCode: StatusCodes.Status401Unauthorized,
@@ -94,9 +151,13 @@ internal sealed record RefreshRequest(string? RefreshToken);
 /// <summary>Refresh token identifying the session to end.</summary>
 internal sealed record LogoutRequest(string? RefreshToken);
 
+/// <summary>Current and replacement passwords for a local account.</summary>
+internal sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
+
 /// <summary>Current user data from the account and the access token.</summary>
 internal sealed record MeResponse(Guid Id, string Login, string Provider, string Name, IReadOnlyList<string> Groups,
-    Guid? EmployeeId, [property: JsonConverter(typeof(UtcDateTimeOffsetConverter))] DateTimeOffset? LastLoginAt);
+    Guid? EmployeeId, [property: JsonConverter(typeof(UtcDateTimeOffsetConverter))] DateTimeOffset? LastLoginAt,
+    string? Role, IReadOnlyDictionary<string, object?>? Scope, bool MustChangePassword);
 
 internal sealed class UtcDateTimeOffsetConverter : JsonConverter<DateTimeOffset?>
 {

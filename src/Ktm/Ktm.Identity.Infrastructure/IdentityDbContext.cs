@@ -59,10 +59,6 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             entity.HasOne<UserEntity>().WithOne().HasForeignKey<LocalCredentialEntity>(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
             entity.Property(c => c.UserId).HasColumnName("user_id");
             entity.Property(c => c.PasswordHash).HasColumnName("password_hash");
-            entity.Property(c => c.Salt).HasColumnName("salt");
-            entity.Property(c => c.Iterations).HasColumnName("iterations");
-            entity.Property(c => c.MemorySize).HasColumnName("memory_size");
-            entity.Property(c => c.Parallelism).HasColumnName("parallelism");
             entity.Property(c => c.MustChange).HasColumnName("must_change");
             entity.Property(c => c.FailedAttempts).HasColumnName("failed_attempts");
             entity.Property(c => c.LockedUntil).HasColumnName("locked_until").HasColumnType("timestamp without time zone");
@@ -100,11 +96,7 @@ public sealed class RefreshTokenEntity
 public sealed class LocalCredentialEntity
 {
     public Guid UserId { get; set; }
-    public byte[] PasswordHash { get; set; } = [];
-    public byte[] Salt { get; set; } = [];
-    public int Iterations { get; set; }
-    public int MemorySize { get; set; }
-    public int Parallelism { get; set; }
+    public string PasswordHash { get; set; } = "";
     public bool MustChange { get; set; }
     public int FailedAttempts { get; set; }
     public DateTime? LockedUntil { get; set; }

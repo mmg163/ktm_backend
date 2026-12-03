@@ -2,8 +2,11 @@ using Ktm.Binding.Infrastructure;
 using Ktm.HostedServices;
 using Ktm.HostedServices.Admin;
 using Ktm.HostedServices.Health;
+using Ktm.Identity.Infrastructure;
 using Ktm.Interpretation.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 try
 {
@@ -13,9 +16,15 @@ try
     {
         var builder = WebApplication.CreateBuilder(args);
         builder.Services.AddDataSaver(builder.Configuration);
+        builder.Services.AddDbContext<IdentityDbContext>((services, options) =>
+            options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>()));
+        builder.Services.AddIdentitySessionReader();
+        builder.Services.AddReprocessingAuthorization(builder.Configuration);
         AddCoreWorkers(builder.Services, builder.Configuration);
         var app = builder.Build();
         app.Services.GetRequiredService<IStartupValidator>().Validate();
+        app.UseAuthentication();
+        app.UseAuthorization();
         app.MapDataSaverHealth();
         app.MapAdmin();
         app.MapAdminUi();

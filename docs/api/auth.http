@@ -1,11 +1,25 @@
 ### KTM Identity Auth API - примеры запросов (Rider / VS Code REST Client)
-### Контракт: docs/api/auth.openapi.json; решения: docs/adr/0009-identity-authentication.md (AUTH-01).
-### Порт Ktm.Api из launchSettings.json. Для ручного прогона в Development или Test
-### задайте Identity__Providers=fake или Identity__Providers__0=fake и настройки токенов по ADR-0009.
+### Контракт docs/api/auth.openapi.json. Решения по BE-01 в docs/adr/0011-local-auth-roles-and-data-scope.md.
+### Порт Ktm.Api задан в launchSettings.json. Настройте PostgreSQL, примените миграции и задайте параметры токенов по ADR-0009.
+### Для локального сценария задайте Identity__Providers=local и Identity__Seed__DemoPassword или Identity__Seed__DemoPassword_FILE.
+### Создайте демо-аккаунты командой dotnet Ktm.Api.dll seed-identity либо с Identity__Seed__Enabled=true при старте.
+### Для примеров с ivanov отдельно включите fake в Development или Test.
 
 @baseUrl = http://localhost:5143
 @accessToken = <accessToken из ответа login>
 @refreshToken = <refreshToken из ответа login>
+@demoPassword = <демо-пароль из настройки seed>
+@temporaryAccessToken = <accessToken пользователя с временным паролем>
+@temporaryRefreshToken = <refreshToken пользователя с временным паролем>
+@temporaryPassword = <temporaryPassword из ответа создания или сброса>
+@temporaryLogin = manual.operator
+@newPassword = <новый пароль пользователя>
+
+### Локальный вход → 200. Используйте Identity__Providers=local.
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "login": "demo.hr", "secret": "{{demoPassword}}" }
 
 ### Вход: успех -> 200, пара токенов (expiresIn в секундах, 900 по умолчанию)
 POST {{baseUrl}}/api/v1/auth/login
@@ -31,7 +45,7 @@ Content-Type: application/json
 
 { "login": "", "secret": "x" }
 
-### Обновление: успех -> 200, новая пара; access JWT содержит сохранённое имя и группы.
+### Обновление → 200 с новой парой. JWT содержит имя, группы и актуальную основную роль при наличии назначения.
 POST {{baseUrl}}/api/v1/auth/refresh
 Content-Type: application/json
 
@@ -55,7 +69,7 @@ Content-Type: application/json
 
 { "refreshToken": "unknown-token" }
 
-### Текущий пользователь: успех -> 200 (name/groups из claims токена, время UTC с Z)
+### Текущий пользователь → 200. Ответ содержит role, scope и mustChangePassword.
 GET {{baseUrl}}/api/v1/auth/me
 Authorization: Bearer {{accessToken}}
 
@@ -65,3 +79,32 @@ GET {{baseUrl}}/api/v1/auth/me
 ### Текущий пользователь: невалидный токен -> 401
 GET {{baseUrl}}/api/v1/auth/me
 Authorization: Bearer invalid.token.value
+
+### Вход временным паролем из users.http → 200. Подставьте пару из ответа в temporaryAccessToken и temporaryRefreshToken.
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "login": "{{temporaryLogin}}", "secret": "{{temporaryPassword}}" }
+
+### Профиль с временным паролем → 200, mustChangePassword=true
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer {{temporaryAccessToken}}
+
+### Refresh с временным паролем → 403 /problems/password-change-required
+POST {{baseUrl}}/api/v1/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{temporaryRefreshToken}}" }
+
+### Смена пароля → 204. Выполните вход с новым паролем.
+POST {{baseUrl}}/api/v1/auth/change-password
+Authorization: Bearer {{temporaryAccessToken}}
+Content-Type: application/json
+
+{ "currentPassword": "{{temporaryPassword}}", "newPassword": "{{newPassword}}" }
+
+### Повторный вход новым паролем → 200. Вызов /auth/me с новым accessToken показывает mustChangePassword=false.
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "login": "{{temporaryLogin}}", "secret": "{{newPassword}}" }

@@ -7,6 +7,7 @@ using Ktm.DataSaver.IntegrationTests.Postgres;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using Xunit;
@@ -54,6 +55,142 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
     {
         await factory.DisposeAsync();
         await container.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Local_user_api_issues_roles_and_temporary_passwords_then_revokes_changed_sessions()
+    {
+        using var admin = factory.CreateClient();
+        await LoginAsync(admin, "admin", Password);
+        Assert.Equal("admin", new JsonWebToken(admin.DefaultRequestHeaders.Authorization!.Parameter!).GetClaim("role").Value);
+
+        (string Role, string Scope)[] users = [("employee", "self"), ("hr", "all"), ("manager", "departments"), ("executive", "all")];
+        foreach (var (role, scope) in users)
+        {
+            var login = "be01-" + role;
+            using var create = await admin.PostAsJsonAsync("/api/v1/users", new
+            {
+                login,
+                name = "Test account " + role,
+                role,
+                password = role == "employee" ? null : Password
+            });
+            await AssertStatusAsync(HttpStatusCode.Created, create);
+            var created = await create.Content.ReadFromJsonAsync<JsonElement>();
+            var userId = created.GetProperty("id").GetGuid();
+            Assert.Equal(role, created.GetProperty("role").GetString());
+            Assert.Equal($"/api/v1/admin/users/{userId}", create.Headers.Location?.OriginalString);
+
+            var effectivePassword = Password;
+            if (role == "employee")
+            {
+                Assert.True(create.Headers.CacheControl?.NoStore);
+                effectivePassword = created.GetProperty("temporaryPassword").GetString()!;
+            }
+            else
+            {
+                Assert.False(created.TryGetProperty("temporaryPassword", out _));
+            }
+
+            using var user = factory.CreateClient();
+            using var signedIn = await user.PostAsJsonAsync("/api/v1/auth/login", new { login = login.ToUpperInvariant(), secret = effectivePassword });
+            await AssertStatusAsync(HttpStatusCode.OK, signedIn);
+            var pair = await signedIn.Content.ReadFromJsonAsync<JsonElement>();
+            var access = pair.GetProperty("accessToken").GetString()!;
+            var refresh = pair.GetProperty("refreshToken").GetString()!;
+            Assert.Equal(role, new JsonWebToken(access).GetClaim("role").Value);
+            user.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access);
+            var me = await user.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
+            Assert.Equal(role, me.GetProperty("role").GetString());
+            Assert.Equal(scope, me.GetProperty("scope").GetProperty("kind").GetString());
+            Assert.Equal(login, me.GetProperty("login").GetString());
+            using var forbidden = await user.GetAsync("/api/v1/users");
+            await AssertStatusAsync(HttpStatusCode.Forbidden, forbidden);
+
+            if (role == "employee")
+            {
+                Assert.True(me.GetProperty("mustChangePassword").GetBoolean());
+                using var blockedRefresh = await user.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = refresh });
+                await AssertStatusAsync(HttpStatusCode.Forbidden, blockedRefresh);
+                Assert.Equal("/problems/password-change-required",
+                    (await blockedRefresh.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString());
+                using var invalid = await user.PostAsJsonAsync("/api/v1/auth/change-password",
+                    new { currentPassword = "a wrong password", newPassword = Password });
+                await AssertStatusAsync(HttpStatusCode.Unauthorized, invalid);
+                using var change = await user.PostAsJsonAsync("/api/v1/auth/change-password",
+                    new { currentPassword = effectivePassword, newPassword = Password });
+                await AssertStatusAsync(HttpStatusCode.NoContent, change);
+                using var oldMe = await user.GetAsync("/api/v1/auth/me");
+                await AssertStatusAsync(HttpStatusCode.Unauthorized, oldMe);
+                using var oldRefresh = await user.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = refresh });
+                await AssertStatusAsync(HttpStatusCode.Unauthorized, oldRefresh);
+                await LoginAsync(user, login, Password);
+                var changedProfile = await user.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
+                Assert.False(changedProfile.GetProperty("mustChangePassword").GetBoolean());
+                using var reset = await admin.PostAsync($"/api/v1/users/{userId}/reset-password", null);
+                await AssertStatusAsync(HttpStatusCode.OK, reset);
+                Assert.True(reset.Headers.CacheControl?.NoStore);
+                var resetPayload = await reset.Content.ReadFromJsonAsync<JsonElement>();
+                await LoginAsync(user, login, resetPayload.GetProperty("temporaryPassword").GetString()!);
+                var resetMe = await user.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
+                Assert.True(resetMe.GetProperty("mustChangePassword").GetBoolean());
+            }
+            else if (role == "hr")
+            {
+                using var update = await admin.PatchAsJsonAsync($"/api/v1/users/{userId}", new { role = "manager", employeeId = (Guid?)null });
+                await AssertStatusAsync(HttpStatusCode.OK, update);
+                var updated = await update.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.EndsWith("Z", updated.GetProperty("lastLoginAt").GetString());
+                Assert.Equal(me.GetProperty("lastLoginAt").GetString(), updated.GetProperty("lastLoginAt").GetString());
+                using var oldRefresh = await user.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = refresh });
+                await AssertStatusAsync(HttpStatusCode.Unauthorized, oldRefresh);
+            }
+        }
+
+        using var duplicate = await admin.PostAsJsonAsync("/api/v1/users",
+            new { login = "BE01-EMPLOYEE", name = "Duplicate", role = "employee", password = Password });
+        await AssertStatusAsync(HttpStatusCode.Conflict, duplicate);
+        var page = await admin.GetFromJsonAsync<JsonElement>("/api/v1/users?q=BE01&active=true&role=manager&pageSize=1");
+        Assert.Equal(2, page.GetProperty("total").GetInt32());
+        var listed = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.EndsWith("Z", listed.GetProperty("lastLoginAt").GetString());
+        Assert.DoesNotContain("temporaryPassword", page.GetRawText(), StringComparison.Ordinal);
+
+        var adminId = (await admin.GetFromJsonAsync<JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid();
+        using var ownDemotion = await admin.PatchAsJsonAsync($"/api/v1/users/{adminId}", new { role = "employee" });
+        await AssertStatusAsync(HttpStatusCode.Conflict, ownDemotion);
+        using var ownDeactivation = await admin.PatchAsJsonAsync($"/api/v1/users/{adminId}", new { active = false });
+        await AssertStatusAsync(HttpStatusCode.Conflict, ownDeactivation);
+
+        using var legacy = await admin.PostAsJsonAsync("/api/v1/admin/users",
+            new { login = "legacy-admin", displayName = "Legacy Admin", password = Password });
+        await AssertStatusAsync(HttpStatusCode.Created, legacy);
+        var legacyId = (await legacy.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var roleId = Guid.Parse("1e8533ba-2f4d-40e0-8b47-000000000001");
+        using var assign = await admin.PutAsJsonAsync($"/api/v1/admin/users/{legacyId}/role-assignments",
+            new { assignments = new[] { new { roleId, scope = new { kind = "global" } } } });
+        await AssertStatusAsync(HttpStatusCode.OK, assign);
+        using var legacyClient = factory.CreateClient();
+        await LoginAsync(legacyClient, "legacy-admin", Password);
+        using var removeLastPrimary = await legacyClient.PutAsJsonAsync($"/api/v1/admin/users/{adminId}/status", new { active = false });
+        await AssertStatusAsync(HttpStatusCode.Conflict, removeLastPrimary);
+        Assert.Equal("last_administrator",
+            (await removeLastPrimary.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        string[] allAdminPermissions =
+            ["identity.admin.read", "identity.admin.users.manage", "identity.admin.roles.manage", "identity.admin.password.reset"];
+        using var customRole = await admin.PostAsJsonAsync("/api/v1/admin/roles",
+            new { code = "legacy-admin-grants", displayName = "Legacy Admin Grants", permissionCodes = allAdminPermissions });
+        await AssertStatusAsync(HttpStatusCode.Created, customRole);
+        var customRoleId = (await customRole.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var grantCustom = await admin.PutAsJsonAsync($"/api/v1/admin/users/{legacyId}/role-assignments",
+            new { assignments = new[] { new { roleId = customRoleId, scope = new { kind = "global" } } } });
+        await AssertStatusAsync(HttpStatusCode.OK, grantCustom);
+        using var removePrimaryGrants = await legacyClient.PutAsJsonAsync($"/api/v1/admin/roles/{roleId}/permissions",
+            new { permissionCodes = allAdminPermissions.Where(permission => permission != "identity.admin.users.manage") });
+        await AssertStatusAsync(HttpStatusCode.Conflict, removePrimaryGrants);
+        Assert.Equal("last_administrator",
+            (await removePrimaryGrants.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
     [Fact]
@@ -135,6 +272,9 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
     {
         using var developmentFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development"));
         using var client = developmentFactory.CreateClient();
+        using var anonymous = await client.GetAsync("/openapi/v1.json");
+        await AssertStatusAsync(HttpStatusCode.Unauthorized, anonymous);
+        await LoginAsync(client, "admin", Password);
         using var response = await client.GetAsync("/openapi/v1.json");
         await AssertStatusAsync(HttpStatusCode.OK, response);
         var paths = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("paths");

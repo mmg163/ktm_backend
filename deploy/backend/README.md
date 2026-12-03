@@ -51,7 +51,7 @@ sudo chown 1654:1654 secrets/ktm_app_password secrets/ktm_migrator_password secr
 sudo chmod 0400 secrets/ktm_app_password secrets/ktm_migrator_password secrets/bootstrap_password secrets/jwt_signing_key
 ```
 
-Секрет мигратора доступен только `migrate`, JWT и bootstrap — только `api`, пароль `ktm_app` — обоим приложениям. На Docker Desktop права bind-mounted файлов зависят от файловой системы хоста. Файлы должны быть читаемы пользователем контейнера. После успешного bootstrap файл `bootstrap_password` можно очистить, сохранив сам файл для монтирования. Повторный запуск не сбрасывает пароль администратора. Подробности и примеры Auth API находятся в [инструкции API](../auth-api/README.md).
+Секрет мигратора доступен `migrate`, bootstrap — `api`. Оба приложения используют пароль `ktm_app` и общий ключ JWT. На Docker Desktop права bind-mounted файлов зависят от файловой системы хоста. Файлы должны быть читаемы пользователем контейнера. После успешного bootstrap файл `bootstrap_password` можно очистить, сохранив сам файл для монтирования. Повторный запуск не сбрасывает пароль администратора. Подробности и примеры Auth API находятся в [инструкции API](../auth-api/README.md).
 
 ## Запуск и проверка
 
@@ -72,7 +72,7 @@ Docker healthcheck DataSaver проверяет `/health/live`. Для пров�
 docker compose exec data-saver bash -c 'exec 3<>/dev/tcp/127.0.0.1/${DataSaver__Health__Port:-8080}; printf "GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3; cat <&3'
 ```
 
-Статус `healthy` означает успешный liveness, а готовность проверяется отдельно. Docker не перезапускает контейнер только из-за статуса `unhealthy`. Порт DataSaver не опубликован на хосте. Служебная админка `/admin/*` доступна в сети Compose без аутентификации, поэтому не направляйте на неё внешний трафик. При изменении `DataSaver__Shutdown__TimeoutSeconds` увеличьте `stop_grace_period` с учётом дополнительного времени остановки.
+Статус `healthy` означает успешный liveness, а готовность проверяется отдельно. Docker не перезапускает контейнер только из-за статуса `unhealthy`. Порт DataSaver доступен внутри сети Compose. Для операций `/admin/v1/reprocessing/jobs*` используйте access-токен администратора KTM API. Служебную админку держите во внутреннем контуре. При изменении `DataSaver__Shutdown__TimeoutSeconds` увеличьте `stop_grace_period` с учётом дополнительного времени остановки.
 
 ## Переход с отдельных Compose
 

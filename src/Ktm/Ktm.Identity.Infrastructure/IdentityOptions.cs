@@ -17,6 +17,7 @@ public sealed class IdentityConfiguration
     public string[] Providers { get; set; } = [];
     public IdentityTokenConfiguration Tokens { get; set; } = new();
     public IdentityLoginConfiguration Login { get; set; } = new();
+    public IdentitySeedConfiguration Seed { get; set; } = new();
     internal bool MixedProviderFormats { get; set; }
 }
 
@@ -41,6 +42,28 @@ public sealed class IdentityLoginConfiguration
     public TimeSpan MinDuration { get; set; } = TimeSpan.FromMilliseconds(250);
 }
 
+public sealed class IdentitySeedConfiguration
+{
+    public bool Enabled { get; set; }
+    public string? AdminPassword_FILE { get; set; }
+    public string? DemoPassword_FILE { get; set; }
+    public string? DemoEmployees { get; set; }
+
+    internal bool TryGetDemoEmployees(out Dictionary<string, string> mappings)
+    {
+        mappings = new(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(DemoEmployees)) return true;
+        foreach (var entry in DemoEmployees.Split(',', StringSplitOptions.TrimEntries))
+        {
+            var pair = entry.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length != 2 || pair[0] is not ("demo.employee" or "demo.manager") ||
+                pair[1].Length is 0 or > 20 || !mappings.TryAdd(pair[0], pair[1]))
+                return false;
+        }
+        return true;
+    }
+}
+
 internal sealed class IdentityConfigurationValidator(IServiceScopeFactory scopeFactory, string environmentName)
     : IValidateOptions<IdentityConfiguration>
 {
@@ -51,6 +74,10 @@ internal sealed class IdentityConfigurationValidator(IServiceScopeFactory scopeF
             options.Providers.Distinct(StringComparer.OrdinalIgnoreCase).Count() != options.Providers.Length)
         {
             return ValidateOptionsResult.Fail("Identity:Providers must contain unique, nonempty provider names in one format.");
+        }
+        if (!options.Seed.TryGetDemoEmployees(out _))
+        {
+            return ValidateOptionsResult.Fail("Identity:Seed:DemoEmployees must contain unique demo.employee or demo.manager mappings.");
         }
 
         using var scope = scopeFactory.CreateScope();
@@ -93,6 +120,7 @@ internal static class IdentityConfigurationReader
         var section = configuration.GetSection("Identity");
         section.GetSection("Tokens").Bind(options.Tokens);
         section.GetSection("Login").Bind(options.Login);
+        section.GetSection("Seed").Bind(options.Seed);
         var providers = section.GetSection("Providers");
         var values = providers.GetChildren().ToArray();
         options.MixedProviderFormats = providers.Value is not null && values.Length != 0;
@@ -130,6 +158,14 @@ public static class IdentityRegistration
         IConfiguration configuration, string environmentName)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.AddOptions<LocalAuthOptions>()
+            .Bind(configuration.GetSection("Identity:Local"))
+            .Validate(local => local.MinPasswordLength is > 0 and <= LocalAuthOptions.MaxPasswordLength &&
+                local.MaxFailedAttempts > 0 && local.LockoutMinutes > 0 &&
+                Argon2PasswordHasher.HasSupportedParameters(local.Argon2.MemoryKiB, local.Argon2.Iterations,
+                    local.Argon2.Parallelism), "Identity:Local password or Argon2 settings are invalid.")
+            .ValidateOnStart();
+        services.TryAddSingleton<IPasswordHasher, Argon2PasswordHasher>();
         services.AddOptions<IdentityConfiguration>()
             .Configure(options => IdentityConfigurationReader.Bind(options, configuration))
             .ValidateOnStart();
@@ -162,8 +198,12 @@ public static class IdentityRegistration
             };
         });
         services.AddIdentityApplication();
+        services.AddIdentitySessionReader();
+        services.AddScoped<ILocalPasswordService, LocalPasswordService>();
         services.AddScoped<IEffectiveAccessReader, EffectiveAccessReader>();
-        services.AddScoped<IAccessAdministration, AccessAdministrationService>();
+        services.AddScoped<AccessAdministrationService>();
+        services.AddScoped<IAccessAdministration>(provider => provider.GetRequiredService<AccessAdministrationService>());
+        services.AddScoped<ILocalUsersAdministration>(provider => provider.GetRequiredService<AccessAdministrationService>());
         services.AddScoped<IUserStore, UserStore>();
         services.AddScoped<IRefreshTokenStore, RefreshTokenStore>();
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
@@ -191,7 +231,10 @@ public static class IdentityRegistration
 
     public static IServiceCollection AddLocalIdentityProvider(this IServiceCollection services)
     {
-        services.AddHostedService<LocalAdminSeedService>();
+        services.AddSingleton<LocalAdminSeedService>();
+        services.AddHostedService(provider => provider.GetRequiredService<LocalAdminSeedService>());
+        services.AddSingleton<LocalDemoSeedService>();
+        services.AddHostedService(provider => provider.GetRequiredService<LocalDemoSeedService>());
         return services.AddIdentityProvider<LocalIdentityProvider>();
     }
 }

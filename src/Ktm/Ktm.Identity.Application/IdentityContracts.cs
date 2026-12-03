@@ -24,6 +24,13 @@ public interface IIdentityProvider
     Task<IdentityAuthResult> AuthenticateAsync(string login, string secret, CancellationToken cancellationToken);
 }
 
+public interface IPasswordHasher
+{
+    string Hash(string password);
+    bool Verify(string password, string passwordHash);
+    void VerifyUnknownPassword(string password);
+}
+
 public sealed record IdentityUser(
     Guid Id,
     string Login,
@@ -34,7 +41,9 @@ public sealed record IdentityUser(
     Guid? EmployeeId,
     bool Active,
     DateTimeOffset? LastLoginAt,
-    long CredentialVersion = 0);
+    long CredentialVersion = 0,
+    string? Role = null,
+    bool MustChangePassword = false);
 
 public interface IUserStore
 {
@@ -62,7 +71,8 @@ public enum RefreshRotationStatus
 {
     Success,
     Invalid,
-    Reuse
+    Reuse,
+    PasswordChangeRequired
 }
 
 public sealed record RefreshRotationResult(RefreshRotationStatus Status, IdentityUser? User = null);
@@ -71,7 +81,7 @@ public sealed record RefreshLogoutResult(IdentityUser? User = null);
 
 public interface IRefreshTokenStore
 {
-    Task<bool> CreateAsync(RefreshTokenRecord token, long? expectedCredentialVersion, CancellationToken cancellationToken);
+    Task<IdentityUser?> CreateAsync(RefreshTokenRecord token, long? expectedCredentialVersion, CancellationToken cancellationToken);
 
     Task<RefreshRotationResult> RotateAsync(
         byte[] tokenHash,
@@ -113,20 +123,47 @@ public sealed class AuthOptions
     public TimeSpan AccessTokenLifetime { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan RefreshTokenLifetime { get; init; } = TimeSpan.FromDays(14);
     public TimeSpan MinLoginDuration { get; init; } = TimeSpan.FromMilliseconds(250);
-    public LocalAuthOptions Local { get; init; } = new();
 }
 
 public sealed class LocalAuthOptions
 {
+    public const int MaxPasswordLength = 1024;
+
     public int MinPasswordLength { get; init; } = 8;
     public int MaxFailedAttempts { get; init; } = 5;
-    public TimeSpan LockoutDuration { get; init; } = TimeSpan.FromMinutes(15);
+    public int LockoutMinutes { get; init; } = 15;
+    public Argon2Options Argon2 { get; init; } = new();
+
+    public bool IsValidPassword(string login, string? password) =>
+        !string.IsNullOrWhiteSpace(password) && password.Length >= MinPasswordLength &&
+        password.Length <= MaxPasswordLength &&
+        !string.Equals(login, password, StringComparison.OrdinalIgnoreCase);
+}
+
+public sealed class Argon2Options
+{
     public int Iterations { get; init; } = 2;
-    public int MemorySize { get; init; } = 65536; // 64 MB
-    public int Parallelism { get; init; } = 4;
+    public int MemoryKiB { get; init; } = 19456;
+    public int Parallelism { get; init; } = 1;
 }
 
 public sealed record TokenPair(string AccessToken, string TokenType, int ExpiresIn, string RefreshToken);
+
+public sealed record AuthRefreshResult(TokenPair? Tokens = null, bool MustChangePassword = false);
+
+public enum PasswordChangeStatus
+{
+    Success,
+    InvalidCredentials,
+    InvalidNewPassword,
+    UnsupportedProvider
+}
+
+public interface ILocalPasswordService
+{
+    Task<PasswordChangeStatus> ChangeAsync(Guid userId, long credentialVersion, string currentPassword,
+        string newPassword, string traceId, CancellationToken cancellationToken);
+}
 
 public sealed record CurrentUser(
     Guid Id,
@@ -135,4 +172,6 @@ public sealed record CurrentUser(
     string Name,
     IReadOnlyList<string> Groups,
     Guid? EmployeeId,
-    DateTimeOffset? LastLoginAt);
+    DateTimeOffset? LastLoginAt,
+    string? Role,
+    bool MustChangePassword);

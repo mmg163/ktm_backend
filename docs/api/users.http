@@ -1,0 +1,36 @@
+### KTM Users API. Войдите локальным администратором через auth.http и подставьте его accessToken.
+@baseUrl = http://localhost:5143
+@adminToken = <accessToken администратора>
+@employeeToken = <accessToken сотрудника>
+@userId = <id из ответа создания>
+@temporaryAccessToken = <accessToken пользователя после входа с временным паролем>
+
+### Список с фильтрами → 200
+GET {{baseUrl}}/api/v1/users?q=operator&role=employee&active=true&page=1&pageSize=20
+Authorization: Bearer {{adminToken}}
+
+### Создание с временным паролем → 201, Location и Cache-Control: no-store. Сценарий первого входа есть в auth.http.
+POST {{baseUrl}}/api/v1/users
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "login": "manual.operator", "name": "Оператор", "role": "employee" }
+
+### Частичное обновление → 200. Явное null снимает привязку сотрудника.
+PATCH {{baseUrl}}/api/v1/users/{{userId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "name": "Оператор участка", "employeeId": null }
+
+### Сброс пароля → 200 с временным паролем в теле, старые сессии отозваны
+POST {{baseUrl}}/api/v1/users/{{userId}}/reset-password
+Authorization: Bearer {{adminToken}}
+
+### Пользователь без роли admin → 403
+GET {{baseUrl}}/api/v1/users
+Authorization: Bearer {{employeeToken}}
+
+### Вход с временным паролем → защищённый маршрут возвращает 403 /problems/password-change-required
+GET {{baseUrl}}/api/v1/users
+Authorization: Bearer {{temporaryAccessToken}}

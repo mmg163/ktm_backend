@@ -197,6 +197,25 @@ public sealed class IdentityInfrastructureTests
         return services.BuildServiceProvider();
     }
 
+    [Fact]
+    public void Local_password_configuration_binds_separate_options_and_validates_parameters()
+    {
+        var values = ValidConfiguration();
+        values["Identity:Local:MinPasswordLength"] = "14";
+        values["Identity:Local:LockoutMinutes"] = "24";
+        values["Identity:Local:Argon2:MemoryKiB"] = "24576";
+        using var services = CreateServices(values);
+        var local = services.GetRequiredService<IOptions<LocalAuthOptions>>().Value;
+        Assert.Equal(14, local.MinPasswordLength);
+        Assert.Equal(24, local.LockoutMinutes);
+        Assert.Equal(24576, local.Argon2.MemoryKiB);
+
+        values["Identity:Local:Argon2:Iterations"] = "0";
+        using var invalid = CreateServices(values);
+        Assert.Throws<OptionsValidationException>(() =>
+            invalid.GetRequiredService<IOptions<LocalAuthOptions>>().Value);
+    }
+
     private static Dictionary<string, string?> ValidConfiguration() => new()
     {
         ["Identity:Providers"] = "fake",

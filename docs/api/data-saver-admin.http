@@ -1,15 +1,19 @@
 ### Data Saver admin API - примеры запросов (Rider / VS Code REST Client)
-### Аутентификации нет (ADR-0006, риск R-8): порт health доступен только из внутренней сети.
-### Описание контракта: docs/api/data-saver-admin.openapi.json
+### Получите accessToken локального администратора через auth.http. Admin-область доступна из внутренней сети.
+### Контракт в docs/api/data-saver-admin.openapi.json.
 
 @baseUrl = http://localhost:8080
 @jobId = 00000000-0000-0000-0000-000000000000
+@adminToken = <accessToken администратора>
+@executiveToken = <accessToken исполнительного директора>
+@temporaryAdminToken = <accessToken администратора после входа с временным паролем>
 
 ### Разделы admin-области
 GET {{baseUrl}}/admin/v1/sections
 
 ### Запуск: dlq (после исправления причины)
 POST {{baseUrl}}/admin/v1/reprocessing/jobs
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 X-Requested-By: operator-name
 
@@ -17,6 +21,7 @@ X-Requested-By: operator-name
 
 ### Запуск: rejected, одна причина, не быстрее 100 соб/с
 POST {{baseUrl}}/admin/v1/reprocessing/jobs
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 X-Requested-By: operator-name
 
@@ -24,6 +29,7 @@ X-Requested-By: operator-name
 
 ### Запуск: raw за период [from, to) по Kafka-timestamp, UTC с Z, оба времени обязательны
 POST {{baseUrl}}/admin/v1/reprocessing/jobs
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 X-Requested-By: operator-name
 
@@ -31,16 +37,31 @@ X-Requested-By: operator-name
 
 ### Последние задачи (до 10, новые первыми)
 GET {{baseUrl}}/admin/v1/reprocessing/jobs
+Authorization: Bearer {{adminToken}}
 
 ### Статус и прогресс задачи
 GET {{baseUrl}}/admin/v1/reprocessing/jobs/{{jobId}}
+Authorization: Bearer {{adminToken}}
 
 ### Отчёт (только после завершения; limit 1..1000)
 GET {{baseUrl}}/admin/v1/reprocessing/jobs/{{jobId}}/report?limit=100&offset=0
+Authorization: Bearer {{adminToken}}
 
 ### Отмена активной задачи
 POST {{baseUrl}}/admin/v1/reprocessing/jobs/{{jobId}}/cancel
+Authorization: Bearer {{adminToken}}
 X-Requested-By: operator-name
+
+### Список без Bearer → 401
+GET {{baseUrl}}/admin/v1/reprocessing/jobs
+
+### Список под executive → 403
+GET {{baseUrl}}/admin/v1/reprocessing/jobs
+Authorization: Bearer {{executiveToken}}
+
+### Список под admin с временным паролем → 403 /problems/password-change-required
+GET {{baseUrl}}/admin/v1/reprocessing/jobs
+Authorization: Bearer {{temporaryAdminToken}}
 
 ### Документ OpenAPI и Swagger UI (SwaggerEnabled=true)
 GET {{baseUrl}}/admin/openapi/v1.json

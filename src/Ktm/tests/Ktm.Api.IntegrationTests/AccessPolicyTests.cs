@@ -33,6 +33,8 @@ public sealed class AccessPolicyTests : IAsyncLifetime
         var registrations = new ServiceCollection();
         registrations.AddDbContext<IdentityDbContext>(options => options.UseNpgsql(appConnection));
         registrations.AddSingleton<TimeProvider>(time);
+        registrations.AddSingleton(Options.Create(new LocalAuthOptions()));
+        registrations.AddSingleton<IPasswordHasher, Argon2PasswordHasher>();
         registrations.AddScoped<IEffectiveAccessReader, EffectiveAccessReader>();
         registrations.AddScoped<IAccessAdministration, AccessAdministrationService>();
         services = registrations.BuildServiceProvider();
@@ -167,12 +169,13 @@ public sealed class AccessPolicyTests : IAsyncLifetime
                 INSERT INTO ktm.users(id, login, provider, external_id, display_name, groups)
                 VALUES (@existing, 'bootstrap-existing', 'local', 'existing', 'Existing', ARRAY['users']),
                        (@other, 'other', 'local', 'other', 'Other', ARRAY['admins']);
-                INSERT INTO ktm.local_credentials(user_id, password_hash, salt, iterations, memory_size, parallelism,
-                                                  must_change, failed_attempts, password_changed_at)
-                VALUES (@existing, decode('01','hex'), decode('02','hex'), 2, 65536, 4, false, 0, timestamp '2026-01-01');
+                INSERT INTO ktm.local_credentials(user_id, password_hash, must_change, failed_attempts, password_changed_at)
+                VALUES (@existing, @password_hash, false, 0, timestamp '2026-01-01');
                 """, connection);
             command.Parameters.AddWithValue("existing", existingId);
             command.Parameters.AddWithValue("other", unrelatedId);
+            command.Parameters.AddWithValue("password_hash",
+                services.GetRequiredService<IPasswordHasher>().Hash("example-existing-password"));
             await command.ExecuteNonQueryAsync();
         }
 
@@ -185,6 +188,7 @@ public sealed class AccessPolicyTests : IAsyncLifetime
             Assert.Equal(existingId, assignment.UserId);
             Assert.Equal(AdminRole, assignment.RoleId);
             Assert.Equal("global", assignment.ScopeKind);
+            Assert.True(assignment.IsPrimary);
             Assert.False(await db.UserRoleAssignments.AnyAsync(item => item.UserId == unrelatedId));
             var audit = Assert.Single(await db.Set<AuditEventEntity>().Where(item => item.Action == "bootstrap.initialize").ToListAsync());
             Assert.Equal(existingId.ToString(), audit.TargetId);
@@ -202,6 +206,71 @@ public sealed class AccessPolicyTests : IAsyncLifetime
         var verifyDb = verifyScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         Assert.False(await verifyDb.UserRoleAssignments.AnyAsync());
         Assert.Equal(1, await verifyDb.Set<AuditEventEntity>().CountAsync(item => item.Action == "bootstrap.initialize"));
+    }
+
+    [Fact]
+    public async Task Demo_seed_is_idempotent_and_can_run_before_directory_adds_tab_numbers()
+    {
+        var emptySettings = Options.Create(new IdentityConfiguration
+        {
+            Providers = ["local"], Seed = new IdentitySeedConfiguration { Enabled = true }
+        });
+        var scopeFactory = services.GetRequiredService<IServiceScopeFactory>();
+        await new LocalDemoSeedService(scopeFactory, NullLogger<LocalDemoSeedService>.Instance, time, emptySettings)
+            .StartAsync(CancellationToken.None);
+        await using var verifyScope = services.CreateAsyncScope();
+        var db = verifyScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await db.Users.AnyAsync());
+
+        var passwordFile = Path.GetTempFileName();
+        try
+        {
+            const string firstPassword = "example initial demo password";
+            await File.WriteAllTextAsync(passwordFile, firstPassword + "\r\n");
+            var settings = Options.Create(new IdentityConfiguration
+            {
+                Providers = ["local"],
+                Seed = new IdentitySeedConfiguration
+                {
+                    AdminPassword_FILE = passwordFile,
+                    DemoPassword_FILE = passwordFile,
+                    DemoEmployees = "demo.employee=test-employee,demo.manager=test-manager"
+                }
+            });
+            var adminSeeder = new LocalAdminSeedService(scopeFactory, new ConfigurationBuilder().Build(),
+                NullLogger<LocalAdminSeedService>.Instance, time, settings);
+            await adminSeeder.SeedIdentityAsync(CancellationToken.None);
+            var seeder = new LocalDemoSeedService(scopeFactory, NullLogger<LocalDemoSeedService>.Instance, time, settings);
+            await seeder.SeedIdentityAsync(CancellationToken.None);
+
+            var users = await db.Users.AsNoTracking().Where(value => value.Login.StartsWith("demo."))
+                .OrderBy(value => value.Login).ToArrayAsync();
+            Assert.Equal(["demo.admin", "demo.employee", "demo.executive", "demo.hr", "demo.manager"], users.Select(value => value.Login));
+            Assert.All(users, value => Assert.Null(value.EmployeeId));
+            var primaryRoles = await db.UserRoleAssignments.AsNoTracking()
+                .Where(value => value.IsPrimary).ToDictionaryAsync(value => value.UserId, value => value.RoleId);
+            Assert.Equal(["admin", "employee", "executive", "hr", "manager"],
+                users.Select(value => IdentityRoles.FromPrimaryAssignment(primaryRoles[value.Id])));
+            var employeeId = users.Single(user => user.Login == "demo.employee").Id;
+            var originalHash = (await db.LocalCredentials.AsNoTracking().SingleAsync(value => value.UserId == employeeId)).PasswordHash;
+            Assert.True(services.GetRequiredService<IPasswordHasher>().Verify(firstPassword, originalHash));
+            await db.UserRoleAssignments.Where(value => value.UserId == employeeId)
+                .ExecuteUpdateAsync(set => set.SetProperty(value => value.IsPrimary, false));
+
+            await File.WriteAllTextAsync(passwordFile, "a different demo password");
+            await adminSeeder.SeedIdentityAsync(CancellationToken.None);
+            await seeder.SeedIdentityAsync(CancellationToken.None);
+            Assert.Equal(6, await db.Users.CountAsync());
+            Assert.Equal(5, await db.UserRoleAssignments.CountAsync(value => value.IsPrimary));
+            Assert.Equal(1, await db.Set<AuditEventEntity>().CountAsync(value => value.Action == "bootstrap.initialize"));
+            Assert.Equal(originalHash, (await db.LocalCredentials.AsNoTracking()
+                .SingleAsync(value => value.UserId == employeeId)).PasswordHash);
+            Assert.Equal(5, await db.Set<AuditEventEntity>().CountAsync(value => value.Action == "user.seed"));
+        }
+        finally
+        {
+            File.Delete(passwordFile);
+        }
     }
 
     [Fact]

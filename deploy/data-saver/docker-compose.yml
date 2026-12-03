@@ -4,7 +4,9 @@
 #   read -rs -p 'пароль ktm_app: ' P && printf '%s' "$P" > secrets/ktm_app_password; unset P; echo
 #   read -rs -p 'пароль ktm_migrator: ' P && printf '%s' "$P" > secrets/ktm_migrator_password; unset P; echo   # роль только для DDL, подключён только к migrate
 #   (пароль не вводить в аргументах команды: он попадёт в историю shell и argv; read/printf - встроенные команды bash)
-#   sudo chown 1654:1654 secrets/ktm_app_password secrets/ktm_migrator_password && chmod 0400 secrets/ktm_app_password secrets/ktm_migrator_password   # 1654 - uid пользователя контейнера
+#   Поместите действующий ключ Identity API в secrets/jwt_signing_key и укажите те же issuer, audience и kid в .env.
+#   sudo chown 1654:1654 secrets/ktm_app_password secrets/ktm_migrator_password secrets/jwt_signing_key   # 1654 - uid пользователя контейнера
+#   chmod 0400 secrets/ktm_app_password secrets/ktm_migrator_password secrets/jwt_signing_key
 #   (0444 - только альтернатива, если chown невозможен: файл станет читаем любому локальному пользователю хоста)
 #   docker compose up -d --build    # сначала migrate (разово), затем data-saver
 # Контекст сборки - корень репозитория (Core.csproj встраивает docs/api, design Р-10а).
@@ -52,6 +54,7 @@ services:
       HostedServices__Interpretation__Enabled: "false"
     secrets:
       - ktm_app_password
+      - jwt_signing_key
     # Стартует только после успешной миграции; при ошибке migrate сервис не создаётся (docker compose logs migrate).
     depends_on:
       migrate:
@@ -84,6 +87,8 @@ services:
       start_period: 20s
 
 secrets:
+  jwt_signing_key:
+    file: ./secrets/jwt_signing_key
   ktm_app_password:
     file: ./secrets/ktm_app_password
   ktm_migrator_password:
