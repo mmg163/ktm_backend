@@ -8,7 +8,7 @@ namespace Ktm.Api;
 
 internal static class DirectoryOperator
 {
-    internal static async Task RunLinkAsync(IServiceProvider services, IConfiguration configuration, IHostEnvironment environment,
+    internal static async Task RunLinkAsync(IServiceProvider services, IConfiguration configuration,
         string[] arguments, CancellationToken cancellationToken)
     {
         if (arguments.Length != 1)
@@ -20,7 +20,7 @@ internal static class DirectoryOperator
 
         await using var scope = services.CreateAsyncScope();
         var report = await scope.ServiceProvider.GetRequiredService<SkudDirectoryLinker>()
-            .LinkAsync(SkudDirectoryRegistration.AutoCreateSkudEmployees(configuration, environment), cancellationToken);
+            .LinkAsync(SkudDirectoryRegistration.AutoCreateSkudEmployees(configuration), cancellationToken);
         Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         if (report.Issues.Any(issue => issue.Kind == "skud_fetch_failed"))
             Environment.ExitCode = 1;

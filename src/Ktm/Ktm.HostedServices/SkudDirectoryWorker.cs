@@ -3,7 +3,7 @@ using Ktm.Directory.Infrastructure.Import;
 namespace Ktm.HostedServices;
 
 internal sealed class SkudDirectoryWorker(
-    IServiceScopeFactory scopes, IConfiguration configuration, IHostEnvironment environment,
+    IServiceScopeFactory scopes, IConfiguration configuration,
     TimeProvider time, ILogger<SkudDirectoryWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -15,7 +15,7 @@ internal sealed class SkudDirectoryWorker(
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var report = await scope.ServiceProvider.GetRequiredService<SkudDirectoryLinker>()
-                    .LinkAsync(SkudDirectoryRegistration.AutoCreateSkudEmployees(configuration, environment), stoppingToken);
+                    .LinkAsync(SkudDirectoryRegistration.AutoCreateSkudEmployees(configuration), stoppingToken);
                 if (report.Issues.Any(issue => issue.Kind == "skud_fetch_failed"))
                     logger.LogWarning("SKUD directory fetch failed. Directory import run {DirectoryImportRunId}", report.Id);
             }

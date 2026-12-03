@@ -117,7 +117,7 @@ if (directoryImport || directoryLink)
     if (directoryImport)
         await DirectoryOperator.RunImportAsync(app.Services, app.Configuration, args, CancellationToken.None);
     else
-        await DirectoryOperator.RunLinkAsync(app.Services, app.Configuration, app.Environment, args, CancellationToken.None);
+        await DirectoryOperator.RunLinkAsync(app.Services, app.Configuration, args, CancellationToken.None);
     return;
 }
 

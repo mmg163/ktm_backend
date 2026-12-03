@@ -20,6 +20,6 @@ internal static class SkudDirectoryRegistration
         services.AddScoped<SkudDirectoryLinker>();
     }
 
-    internal static bool AutoCreateSkudEmployees(IConfiguration configuration, IHostEnvironment environment) =>
-        configuration.GetValue<bool?>("Directory:Skud:AutoCreate") ?? environment.IsDevelopment();
+    internal static bool AutoCreateSkudEmployees(IConfiguration configuration) =>
+        configuration.GetValue<bool>("Directory:Skud:AutoCreate");
 }

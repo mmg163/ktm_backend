@@ -21,6 +21,6 @@ dotnet Ktm.Api.dll import-directory --path db/seed/directory --pilot-file db/see
 
 Для фоновой синхронизации в контейнере `Ktm.HostedServices` задайте `HostedServices__Directory__Enabled=true`, `Ktm__Directory__Postgres__Host`, `Ktm__Directory__Postgres__Database` и `Ktm__Directory__Postgres__Password_FILE` с путём к смонтированному секрету. `Ktm__Directory__Postgres__Username` по умолчанию равен `ktm_app`, порт задаётся через `Ktm__Directory__Postgres__Port` и по умолчанию равен `5432`. В `Skud__AdapterBaseUrl` укажите адрес адаптера, доступный из контейнера.
 
-Линкер выполняет один цикл при старте и затем запускается каждые 10 минут. Параметр `Directory__Skud__AutoCreate` разрешает создавать сотрудников, которых не удалось сопоставить. По умолчанию он включён в `Development`.
+Линкер выполняет один цикл при старте и затем запускается каждые 10 минут. Автосоздание сотрудников отключено по умолчанию во всех окружениях для фонового и ручного запуска. Чтобы разрешить создание сотрудников, которых не удалось сопоставить, задайте `Directory__Skud__AutoCreate=true`.
 
 При ошибке получения страниц команда завершится с кодом 1. В `directory_import_runs` сохраняется отчёт с причиной ошибки. Фоновый линкер повторит загрузку на следующем цикле.
