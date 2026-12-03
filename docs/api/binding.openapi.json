@@ -1,0 +1,861 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "KTM Binding API",
+    "version": "v1",
+    "description": "Правила привязки событий и очередь уточнений BE-05."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "binding-rules"
+    },
+    {
+      "name": "bindings"
+    }
+  ],
+  "paths": {
+    "/api/v1/binding-rules": {
+      "get": {
+        "operationId": "ListBindingRules",
+        "summary": "Получить правила устройств",
+        "description": "Чтение доступно ролям admin и hr. Фильтр active проверяет флаг isActive независимо от интервала действия.",
+        "tags": [
+          "binding-rules"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Source"
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Точное совпадение устройства в пределах источника."
+          },
+          {
+            "name": "active",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Фильтр по флагу активности."
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница правил",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingRulePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "operationId": "CreateBindingRule",
+        "summary": "Создать правило устройства",
+        "description": "Только admin. Если validFrom пропущен, применяется текущее серверное время. Новое правило активно. Период действия полуоткрытый [validFrom, validTo), null означает открытый конец.",
+        "tags": [
+          "binding-rules"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBindingRuleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Правило создано",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingRule"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "required": true,
+                "description": "URI созданного правила",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/binding-rules/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "ReplaceBindingRule",
+        "summary": "Заменить правило устройства",
+        "description": "Только admin. Полная замена правила и списка сотрудников. Пропущенные workplaceLabel и validTo очищаются. Пересечение проверяется только для активных периодов одного ключа (source, deviceId).",
+        "tags": [
+          "binding-rules"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceBindingRuleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Правило обновлено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "DeactivateBindingRule",
+        "summary": "Деактивировать правило устройства",
+        "description": "Только admin. Устанавливает isActive=false и validTo равным времени деактивации. Повторный DELETE сохраняет исходную дату и не добавляет запись аудита.",
+        "tags": [
+          "binding-rules"
+        ],
+        "responses": {
+          "204": {
+            "description": "Правило деактивировано"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/bindings/unmatched": {
+      "get": {
+        "operationId": "ListUnmatchedBindings",
+        "summary": "Получить очередь уточнений",
+        "description": "Чтение доступно ролям admin и hr. Фильтры действуют на группы текущих привязок за полуоткрытый период [from, to). Без to используется текущее время, без from используются семь суток до to. Группы сортируются по lastOccurredAt по убыванию, затем по ключу. Общая сводка последних 24 часов не зависит от фильтров.",
+        "tags": [
+          "bindings"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Source"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/UnmatchedBindingStatus"
+            },
+            "description": "Фильтр по статусу текущей привязки."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "Z$"
+            },
+            "description": "Нижняя включительная граница UTC."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "Z$"
+            },
+            "description": "Верхняя исключительная граница UTC."
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница групп и общая сводка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnmatchedBindingPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/bindings/resolve": {
+      "post": {
+        "operationId": "ResolveBinding",
+        "summary": "Уточнить соответствие по идентификатору",
+        "description": "Только admin. Атомарно фиксирует соответствие Directory, сигнал пересмотра и аудит. Пересмотр выполняется в фоне. Повтор эквивалентного соответствия переиспользует существующий идентификатор.",
+        "tags": [
+          "bindings"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveBindingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Уточнение принято",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolveBindingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "parameters": {
+      "Source": {
+        "name": "source",
+        "in": "query",
+        "schema": {
+          "$ref": "#/components/schemas/BindingSource"
+        },
+        "description": "Фильтр по источнику."
+      },
+      "Page": {
+        "name": "page",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "default": 1
+        },
+        "description": "Номер страницы."
+      },
+      "PageSize": {
+        "name": "pageSize",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 20
+        },
+        "description": "Размер страницы."
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Некорректные поля, фильтры, периоды или сотрудник.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Требуется действующий bearer token."
+      },
+      "Forbidden": {
+        "description": "Роль не даёт доступа к операции."
+      },
+      "NotFound": {
+        "description": "Правило с указанным UUID отсутствует.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Пересекающийся активный период правила либо конфликт идентификатора Directory.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "BindingSource": {
+        "type": "string",
+        "enum": [
+          "skud",
+          "cv",
+          "1c-do",
+          "isecure"
+        ]
+      },
+      "UnmatchedBindingStatus": {
+        "type": "string",
+        "enum": [
+          "ambiguous",
+          "unmatched"
+        ]
+      },
+      "UnmatchedBindingReason": {
+        "type": "string",
+        "enum": [
+          "identifier_not_found",
+          "identifier_conflict",
+          "device_multi",
+          "device_unknown",
+          "no_person_id",
+          "internal"
+        ]
+      },
+      "BindingEmployee": {
+        "type": "object",
+        "required": [
+          "employeeId",
+          "fullName"
+        ],
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          }
+        }
+      },
+      "BindingRule": {
+        "type": "object",
+        "required": [
+          "ruleId",
+          "name",
+          "source",
+          "deviceId",
+          "workplaceLabel",
+          "validFrom",
+          "validTo",
+          "isActive",
+          "employees",
+          "updatedAt"
+        ],
+        "properties": {
+          "ruleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "$ref": "#/components/schemas/BindingSource"
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "workplaceLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "validTo": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$",
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "employees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BindingEmployee"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          }
+        }
+      },
+      "CreateBindingRuleRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "source",
+          "deviceId",
+          "employeeIds"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "$ref": "#/components/schemas/BindingSource"
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "workplaceLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "validTo": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$",
+            "nullable": true
+          },
+          "employeeIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1
+          }
+        }
+      },
+      "ReplaceBindingRuleRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "source",
+          "deviceId",
+          "employeeIds",
+          "validFrom",
+          "isActive"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "$ref": "#/components/schemas/BindingSource"
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "workplaceLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "validTo": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$",
+            "nullable": true
+          },
+          "employeeIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BindingRulePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BindingRule"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 200
+          }
+        }
+      },
+      "UnmatchedBindingGroup": {
+        "type": "object",
+        "required": [
+          "groupKey",
+          "source",
+          "externalPersonId",
+          "deviceId",
+          "status",
+          "reason",
+          "eventsCount",
+          "firstOccurredAt",
+          "lastOccurredAt",
+          "candidates"
+        ],
+        "properties": {
+          "groupKey": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Непрозрачный ключ группы, стабильный для пары физического источника и идентификатора человека или устройства с данной причиной."
+          },
+          "source": {
+            "$ref": "#/components/schemas/BindingSource"
+          },
+          "externalPersonId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "nullable": true
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/UnmatchedBindingStatus"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/UnmatchedBindingReason"
+          },
+          "eventsCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "firstOccurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "lastOccurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BindingEmployee"
+            }
+          }
+        }
+      },
+      "BindingSummary": {
+        "type": "object",
+        "required": [
+          "bound",
+          "ambiguous",
+          "unmatched"
+        ],
+        "properties": {
+          "bound": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ambiguous": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unmatched": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "UnmatchedBindingPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "summary"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnmatchedBindingGroup"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "summary": {
+            "$ref": "#/components/schemas/BindingSummary"
+          }
+        }
+      },
+      "ResolveBindingRequest": {
+        "type": "object",
+        "required": [
+          "source",
+          "externalPersonId",
+          "employeeId",
+          "validFrom"
+        ],
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/BindingSource"
+          },
+          "externalPersonId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          }
+        }
+      },
+      "ResolveBindingResponse": {
+        "type": "object",
+        "required": [
+          "rebindFrom"
+        ],
+        "properties": {
+          "rebindFrom": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          }
+        }
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "traceId"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

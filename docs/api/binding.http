@@ -1,0 +1,56 @@
+@base = http://localhost:5000/api/v1
+@token = replace-with-admin-token
+@employeeId = 00000000-0000-0000-0000-000000000001
+@ruleId = 00000000-0000-0000-0000-000000000002
+
+### Правила устройств
+GET {{base}}/binding-rules?source=cv&active=true&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Создать правило
+POST {{base}}/binding-rules
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Камера цеха 2",
+  "source": "cv",
+  "deviceId": "cam-workshop-2",
+  "workplaceLabel": "Станок 2",
+  "validFrom": "2026-12-01T00:00:00Z",
+  "employeeIds": ["{{employeeId}}"]
+}
+
+### Заменить правило
+PUT {{base}}/binding-rules/{{ruleId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Камера цеха 2",
+  "source": "cv",
+  "deviceId": "cam-workshop-2",
+  "validFrom": "2026-12-01T00:00:00Z",
+  "isActive": true,
+  "employeeIds": ["{{employeeId}}"]
+}
+
+### Деактивировать правило
+DELETE {{base}}/binding-rules/{{ruleId}}
+Authorization: Bearer {{token}}
+
+### Очередь уточнений
+GET {{base}}/bindings/unmatched?source=skud&status=unmatched&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Уточнить идентификатор
+POST {{base}}/bindings/resolve
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "source": "skud",
+  "externalPersonId": "4521",
+  "employeeId": "{{employeeId}}",
+  "validFrom": "2026-12-01T00:00:00Z"
+}

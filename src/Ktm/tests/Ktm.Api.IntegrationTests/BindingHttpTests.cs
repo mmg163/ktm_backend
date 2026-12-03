@@ -1,0 +1,205 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Ktm.Directory.Infrastructure;
+using Ktm.Identity.Application;
+using Ktm.Identity.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Xunit;
+
+namespace Ktm.Api.IntegrationTests;
+
+public sealed class BindingHttpTests(IdentityFixture fixture) : IClassFixture<IdentityFixture>
+{
+    [Fact]
+    public async Task RulesEnforceRolesValidationOverlapAndTransactionalAudit()
+    {
+        var employee = await EmployeeAsync("Binding rule employee");
+        using var admin = await ClientAsync(IdentityRoles.AdminId);
+        using var hr = await ClientAsync(IdentityRoles.HrId);
+        using var manager = await ClientAsync(IdentityRoles.ManagerId);
+        using var employeeClient = await ClientAsync(IdentityRoles.EmployeeId);
+        using var executive = await ClientAsync(IdentityRoles.ExecutiveId);
+        using var anonymous = fixture.Factory.CreateClient();
+        var source = new { name = "Camera", source = "cv", deviceId = "binding-camera", validFrom = "2026-01-01T00:00:00Z", employeeIds = new[] { employee } };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/binding-rules")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync("/api/v1/binding-rules")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await employeeClient.GetAsync("/api/v1/bindings/unmatched")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await executive.GetAsync("/api/v1/binding-rules")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await hr.PostAsJsonAsync("/api/v1/binding-rules", source)).StatusCode);
+        using var invalid = await admin.PostAsJsonAsync("/api/v1/binding-rules", source with { employeeIds = Array.Empty<Guid>() });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var invalidTime = await admin.PostAsJsonAsync("/api/v1/binding-rules", source with { validFrom = "2026-01-01T00:00:00+00:00" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidTime.StatusCode);
+        using var created = await admin.PostAsJsonAsync("/api/v1/binding-rules", source);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var rule = (await ReadAsync(created)).GetProperty("ruleId").GetGuid();
+        Assert.Equal($"/api/v1/binding-rules/{rule}", created.Headers.Location?.OriginalString);
+        using var conflict = await admin.PostAsJsonAsync("/api/v1/binding-rules", source);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        using var list = await hr.GetAsync("/api/v1/binding-rules?source=cv&deviceId=binding-camera&active=true");
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        var item = Assert.Single((await ReadAsync(list)).GetProperty("items").EnumerateArray());
+        Assert.Equal(employee, Assert.Single(item.GetProperty("employees").EnumerateArray()).GetProperty("employeeId").GetGuid());
+        using var replaced = await admin.PutAsJsonAsync($"/api/v1/binding-rules/{rule}",
+            new { name = "Changed", source = "cv", deviceId = "binding-camera", validFrom = "2026-01-01T00:00:00Z", employeeIds = new[] { employee }, isActive = true });
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/binding-rules/{rule}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/binding-rules/{rule}")).StatusCode);
+        await using var connection = new NpgsqlConnection(fixture.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var audit = new NpgsqlCommand("SELECT count(*) FROM ktm.audit_events WHERE target_id=@id AND action='binding-rule.delete'", connection);
+        audit.Parameters.AddWithValue("id", rule.ToString());
+        Assert.Equal(1L, (long)(await audit.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
+    public async Task QueueGroupsCurrentBindingsAndResolvePersistsIdentifierSignalAndAudit()
+    {
+        var employee = await EmployeeAsync("Binding queue employee");
+        using var admin = await ClientAsync(IdentityRoles.AdminId);
+        using var hr = await ClientAsync(IdentityRoles.HrId);
+        await using var connection = new NpgsqlConnection(fixture.AdminConnectionString);
+        await connection.OpenAsync();
+        await using (var seed = new NpgsqlCommand("""
+            WITH inserted AS (
+              INSERT INTO ktm.events(event_id, source, source_event_id, occurred_at, received_at, event_type, external_person_id, trust, payload, schema_version)
+              SELECT gen_random_uuid(), 'skud', 'binding-queue-' || n, (now() AT TIME ZONE 'utc') - interval '1 minute',
+                     now() AT TIME ZONE 'utc', 'skud.test', 'binding-queue-person', 100, '{}'::jsonb, 1
+              FROM generate_series(1,120) n RETURNING event_id, occurred_at
+            )
+            INSERT INTO ktm.event_bindings(event_id, occurred_at, version, status, employee_id, rule_kind, reason, bound_at, binder_version)
+            SELECT event_id, occurred_at, 1, 'unmatched', NULL, 'none', 'identifier_not_found', now() AT TIME ZONE 'utc', 1 FROM inserted
+            """, connection)) await seed.ExecuteNonQueryAsync();
+        using var response = await hr.GetAsync("/api/v1/bindings/unmatched?source=skud&status=unmatched");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var group = Assert.Single((await ReadAsync(response)).GetProperty("items").EnumerateArray(),
+            item => item.GetProperty("externalPersonId").GetString() == "binding-queue-person");
+        Assert.Equal(120, group.GetProperty("eventsCount").GetInt64());
+        var request = new { source = "skud", externalPersonId = "binding-queue-person", employeeId = employee,
+            validFrom = "2020-01-01T00:00:00Z" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await hr.PostAsJsonAsync("/api/v1/bindings/resolve", request)).StatusCode);
+        using var accepted = await admin.PostAsJsonAsync("/api/v1/bindings/resolve", request);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        Assert.Equal(DateTimeOffset.Parse("2020-01-01T00:00:00Z"), (await ReadAsync(accepted)).GetProperty("rebindFrom").GetDateTimeOffset());
+        await using var check = new NpgsqlCommand("""
+            SELECT (SELECT count(*) FROM ktm.employee_identifiers WHERE source='skud' AND external_id='binding-queue-person' AND employee_id=@employee),
+                   (SELECT count(*) FROM ktm.audit_events WHERE action='binding.resolve' AND target_id=@target),
+                   (SELECT count(*) FROM ktm.binding_state WHERE worker='binding' AND rebind_from <= timestamp '2020-01-01')
+            """, connection);
+        check.Parameters.AddWithValue("employee", employee);
+        check.Parameters.AddWithValue("target", employee.ToString());
+        await using var reader = await check.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(1L, reader.GetInt64(0)); Assert.Equal(1L, reader.GetInt64(1)); Assert.Equal(1L, reader.GetInt64(2));
+        await reader.DisposeAsync();
+        await using var generation = new NpgsqlCommand("SELECT rebind_generation FROM ktm.binding_state WHERE worker='binding'", connection);
+        var beforeRepeat = (long)(await generation.ExecuteScalarAsync())!;
+        using var repeat = await admin.PostAsJsonAsync("/api/v1/bindings/resolve", request);
+        Assert.True(repeat.StatusCode == HttpStatusCode.Accepted, fixture.Logs.Text);
+        Assert.Equal(beforeRepeat + 1, (long)(await generation.ExecuteScalarAsync())!);
+        var other = await EmployeeAsync("Binding conflicting employee");
+        using var conflict = await admin.PostAsJsonAsync("/api/v1/bindings/resolve", new
+        {
+            source = "skud", externalPersonId = "binding-queue-person", employeeId = other,
+            validFrom = "2021-01-01T00:00:00Z"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        using var missing = await admin.PostAsJsonAsync("/api/v1/bindings/resolve", new
+        {
+            source = "skud", externalPersonId = "binding-queue-other", employeeId = Guid.NewGuid(),
+            validFrom = "2021-01-01T00:00:00Z"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task ConcurrentRuleCreationAllowsOnlyOneOverlappingPeriod()
+    {
+        var employee = await EmployeeAsync("Binding concurrency employee");
+        using var first = await ClientAsync(IdentityRoles.AdminId);
+        using var second = await ClientAsync(IdentityRoles.AdminId);
+        var body = new { name = "Concurrent", source = "cv", deviceId = "binding-concurrent",
+            validFrom = "2025-01-01T00:00:00Z", employeeIds = new[] { employee } };
+        var responses = await Task.WhenAll(first.PostAsJsonAsync("/api/v1/binding-rules", body),
+            second.PostAsJsonAsync("/api/v1/binding-rules", body));
+        Assert.Equal(1, responses.Count(x => x.StatusCode == HttpStatusCode.Created));
+        Assert.Equal(1, responses.Count(x => x.StatusCode == HttpStatusCode.Conflict));
+        foreach (var response in responses) response.Dispose();
+    }
+
+    [Fact]
+    public async Task ResolveRollsBackIdentifierAndSignalWhenAuditFails()
+    {
+        var employee = await EmployeeAsync("Binding rollback employee");
+        using var admin = await ClientAsync(IdentityRoles.AdminId);
+        await using var connection = new NpgsqlConnection(fixture.AdminConnectionString);
+        await connection.OpenAsync();
+        await using (var install = new NpgsqlCommand("""
+            CREATE OR REPLACE FUNCTION ktm.test_reject_binding_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN IF NEW.action = 'binding.resolve' THEN RAISE EXCEPTION 'test audit failure'; END IF; RETURN NEW; END $$;
+            CREATE TRIGGER test_reject_binding_audit BEFORE INSERT ON ktm.audit_events
+            FOR EACH ROW EXECUTE FUNCTION ktm.test_reject_binding_audit();
+            """, connection)) await install.ExecuteNonQueryAsync();
+        try
+        {
+            using var request = await admin.PostAsJsonAsync("/api/v1/bindings/resolve", new
+            {
+                source = "skud", externalPersonId = "binding-rollback-person", employeeId = employee,
+                validFrom = "2001-01-01T00:00:00Z"
+            });
+            Assert.Equal(HttpStatusCode.InternalServerError, request.StatusCode);
+            await using var check = new NpgsqlCommand("""
+                SELECT count(*) FROM ktm.employee_identifiers WHERE external_id = 'binding-rollback-person'
+                """, connection);
+            Assert.Equal(0L, (long)(await check.ExecuteScalarAsync())!);
+            await using var state = new NpgsqlCommand("SELECT rebind_from FROM ktm.binding_state WHERE worker='binding'", connection);
+            var value = await state.ExecuteScalarAsync();
+            Assert.True(value is DBNull || (DateTime)value! > new DateTime(2001, 1, 1));
+        }
+        finally
+        {
+            await using var cleanup = new NpgsqlCommand("DROP TRIGGER test_reject_binding_audit ON ktm.audit_events; DROP FUNCTION ktm.test_reject_binding_audit()", connection);
+            await cleanup.ExecuteNonQueryAsync();
+        }
+    }
+
+    private async Task<Guid> EmployeeAsync(string name)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<DirectoryDbContext>();
+        var now = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+        var employee = new EmployeeEntity { Id = Guid.NewGuid(), LastName = name, FullName = name,
+            FullNameNorm = name.ToLowerInvariant(), Status = "active", CreatedAt = now, UpdatedAt = now };
+        directory.Employees.Add(employee);
+        await directory.SaveChangesAsync();
+        return employee.Id;
+    }
+
+    private async Task<HttpClient> ClientAsync(Guid role)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var identity = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var issuer = scope.ServiceProvider.GetRequiredService<IAccessTokenIssuer>();
+        var id = Guid.NewGuid();
+        var login = id.ToString();
+        identity.Users.Add(new UserEntity { Id = id, Login = login, Provider = "local", ExternalId = login, DisplayName = login, Active = true });
+        await identity.SaveChangesAsync();
+        identity.UserRoleAssignments.Add(new UserRoleAssignmentEntity { Id = Guid.NewGuid(), UserId = id, RoleId = role, ScopeKind = "global", IsPrimary = true });
+        await identity.SaveChangesAsync();
+        var token = issuer.Issue(new IdentityUser(id, login, "local", login, login, [], null, true, null,
+            Role: IdentityRoles.FromPrimaryAssignment(role)), DateTimeOffset.UtcNow);
+        var client = fixture.Factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Value);
+        return client;
+    }
+
+    private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
+    {
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return json.RootElement.Clone();
+    }
+}

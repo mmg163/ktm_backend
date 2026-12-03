@@ -631,3 +631,19 @@ AUTH-05. Список поддерживает фильтры `q`, `role`, `acti
 карточки сотрудника или подразделения возвращает `404` и для отсутствующей записи, и для
 записи за пределами области доступа.
 [Контракт сотрудников](../docs/api/employees.openapi.json) · [Примеры работы с карточками](../docs/api/employees.http)
+
+### Binding
+
+`HostedServices__Binding__Enabled=true` включает обработчик без Kafka. Подключение задаётся через
+`Ktm__Binding__Postgres__Host`, `Port`, `Database`, `Username` и `Password` либо `Password_FILE`.
+В секции `Binding` доступны параметры `PollInterval` (00:00:01), `SafetyLag` (00:00:02),
+`BatchSize` (500), `GapWindow` (00:10:00), `GapScanInterval` (00:01:00),
+`CacheTtl` (00:00:30), `ErrorSummaryInterval` (00:05:00). Все интервалы, кроме SafetyLag,
+положительные, окно пропусков больше SafetyLag. События без успешной привязки суммируются в логе
+по группе без персональных идентификаторов и payload.
+
+В режиме отдельного фонового хоста зарегистрирована проверка готовности `binding` через
+`HealthCheckService` и пишутся переходы `Binding ready` / `Binding not ready`. При совместном
+запуске с Data Saver существующий `/health/ready` дополнительно возвращает 503 с причиной
+`binding_not_ready`, пока снимок не загружен или БД недоступна. Экземпляр воркера захватывает
+PostgreSQL advisory lock 7305. Размер окна восстановления и его ограничения описаны в ADR-0014.

@@ -19,4 +19,5 @@ public static class Policies
     public const string ReportsRead = nameof(ReportsRead);
     public const string AdminOnly = nameof(AdminOnly);
     public const string WorkplaceZonesRead = nameof(WorkplaceZonesRead);
+    public const string BindingRead = nameof(BindingRead);
 }

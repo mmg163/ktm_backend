@@ -9,8 +9,14 @@ public static class HealthEndpoints
     public static IEndpointRouteBuilder MapDataSaverHealth(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/health/live", (HealthEvaluator health) => ToResult(health.Live()));
-        endpoints.MapGet("/health/ready", async (HealthEvaluator health, CancellationToken ct) =>
-            ToResult(await health.ReadyAsync(ct)));
+        endpoints.MapGet("/health/ready", async (HealthEvaluator health, IServiceProvider services, CancellationToken ct) =>
+        {
+            var result = await health.ReadyAsync(ct);
+            if (result.IsHealthy && services.GetService<Hosting.BindingReadiness>() is { } binding &&
+                !await binding.IsReadyAsync(ct))
+                return ToResult(new HealthResult(false, "binding_not_ready"));
+            return ToResult(result);
+        });
         return endpoints;
     }
 
