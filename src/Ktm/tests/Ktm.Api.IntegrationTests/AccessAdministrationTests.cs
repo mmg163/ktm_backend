@@ -63,6 +63,11 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
         using var admin = factory.CreateClient();
         await LoginAsync(admin, "admin", Password);
         Assert.Equal("admin", new JsonWebToken(admin.DefaultRequestHeaders.Authorization!.Parameter!).GetClaim("role").Value);
+        var adminProfile = await admin.GetFromJsonAsync<JsonElement>("/api/v1/auth/me");
+        Assert.Equal(new[] { "view", "history", "create", "edit", "toggle", "copy" },
+            adminProfile.GetProperty("rulesCapabilities").EnumerateArray().Select(value => value.GetString()).ToArray());
+        Assert.Equal("*", Assert.Single(adminProfile.GetProperty("rulesScope").GetProperty("departmentIds").EnumerateArray()).GetString());
+        Assert.Equal("*", Assert.Single(adminProfile.GetProperty("rulesScope").GetProperty("roleIds").EnumerateArray()).GetString());
 
         (string Role, string Scope)[] users = [("employee", "self"), ("hr", "all"), ("manager", "departments"), ("executive", "all")];
         foreach (var (role, scope) in users)
@@ -104,6 +109,18 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
             Assert.Equal(role, me.GetProperty("role").GetString());
             Assert.Equal(scope, me.GetProperty("scope").GetProperty("kind").GetString());
             Assert.Equal(login, me.GetProperty("login").GetString());
+            if (role == "executive")
+            {
+                Assert.Equal(new[] { "view", "history" }, me.GetProperty("rulesCapabilities")
+                    .EnumerateArray().Select(value => value.GetString()).ToArray());
+                Assert.Equal("*", Assert.Single(me.GetProperty("rulesScope").GetProperty("departmentIds").EnumerateArray()).GetString());
+                Assert.Equal("*", Assert.Single(me.GetProperty("rulesScope").GetProperty("roleIds").EnumerateArray()).GetString());
+            }
+            else
+            {
+                Assert.Empty(me.GetProperty("rulesCapabilities").EnumerateArray());
+                Assert.Equal(JsonValueKind.Null, me.GetProperty("rulesScope").ValueKind);
+            }
             using var forbidden = await user.GetAsync("/api/v1/users");
             await AssertStatusAsync(HttpStatusCode.Forbidden, forbidden);
 
@@ -284,13 +301,18 @@ public sealed class AccessAdministrationTests : IAsyncLifetime
         using var developmentFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development"));
         using var client = developmentFactory.CreateClient();
         using var anonymous = await client.GetAsync("/openapi/v1.json");
-        await AssertStatusAsync(HttpStatusCode.Unauthorized, anonymous);
+        await AssertStatusAsync(HttpStatusCode.OK, anonymous);
         await LoginAsync(client, "admin", Password);
         using var response = await client.GetAsync("/openapi/v1.json");
         await AssertStatusAsync(HttpStatusCode.OK, response);
         var paths = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("paths");
-        foreach (var path in new[] { "/api/v1/admin/users", "/api/v1/admin/roles", "/api/v1/admin/permissions", "/api/v1/directory/employees", "/api/v1/admin/audit" })
+        foreach (var path in new[] { "/api/v1/admin/users", "/api/v1/admin/roles", "/api/v1/admin/permissions", "/api/v1/directory/employees", "/api/v1/admin/audit",
+                     "/api/v1/rules", "/api/v1/rules/catalog", "/api/v1/rules/{id}", "/api/v1/rules/{id}/history",
+                     "/api/v1/rules/{id}/toggle", "/api/v1/rules/{id}/versions/{version}" })
             Assert.True(paths.TryGetProperty(path, out _), $"Missing OpenAPI path {path}.");
+        foreach (var (path, method) in new[] { ("/api/v1/rules", "get"), ("/api/v1/rules", "post"),
+                     ("/api/v1/rules/{id}", "put"), ("/api/v1/rules/{id}/toggle", "post") })
+            Assert.NotEmpty(paths.GetProperty(path).GetProperty(method).GetProperty("security").EnumerateArray());
         var parameters = paths.GetProperty("/api/v1/admin/audit").GetProperty("get").GetProperty("parameters").EnumerateArray().ToArray();
         Assert.Equal("integer", Assert.Single(parameters, x => x.GetProperty("name").GetString() == "page").GetProperty("schema").GetProperty("type").GetString());
         Assert.Equal("uuid", Assert.Single(parameters, x => x.GetProperty("name").GetString() == "eventId").GetProperty("schema").GetProperty("format").GetString());

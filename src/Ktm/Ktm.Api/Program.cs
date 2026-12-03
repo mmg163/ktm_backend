@@ -6,6 +6,9 @@ using Ktm.Identity.Infrastructure;
 using Ktm.HostedServices;
 using Ktm.Api.Authentication;
 using Ktm.Api.Access;
+using Ktm.Api.Rules;
+using Ktm.Interpretation.Application.Rules;
+using Ktm.Interpretation.Infrastructure;
 using Ktm.Api;
 using Ktm.Directory.Infrastructure.Import;
 using Microsoft.AspNetCore.Authorization;
@@ -82,6 +85,7 @@ if (builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
     builder.Services.AddScoped<DirectoryImportService>();
     builder.Services.AddSkudDirectoryLinker(builder.Configuration);
     builder.Services.AddModuleDatabase<IdentityDbContext>(builder.Configuration, "Ktm:Api:Postgres");
+    builder.Services.AddModuleDatabase<InterpretationDbContext>(builder.Configuration, "Ktm:Api:Postgres");
 }
 
 if (identityEnabled)
@@ -95,6 +99,15 @@ if (identityEnabled)
     builder.Services.AddLocalIdentityProvider();
     builder.Services.AddKtmBearerAuthentication();
     builder.AddEmployeeProfiles();
+    builder.Services.AddScoped<InterpretationRuleRepository>();
+    builder.Services.AddScoped<RuleReadService>();
+    builder.Services.AddScoped<IRuleMutationStore, RuleMutationStore>();
+    builder.Services.AddScoped<IRuleDirectoryLookup, RuleDirectoryLookup>();
+    builder.Services.AddScoped<RuleValidator>();
+    builder.Services.AddScoped<RuleMutationService>();
+    builder.Services.AddScoped<IRuleAuditWriter, RuleAuditWriter>();
+    builder.Services.AddScoped<IRuleRecalcScheduler, UnavailableRuleRecalcScheduler>();
+    builder.Services.AddScoped<IRuleRecalcWaiter, UnavailableRuleRecalcWaiter>();
 }
 
 var app = builder.Build();
@@ -175,6 +188,8 @@ if (identityEnabled)
     app.MapOrgDirectoryEndpoints();
     app.MapEmployeeEndpoints();
     app.MapBindingEndpoints();
+    app.MapRulesReadEndpoints();
+    app.MapRulesWriteEndpoints();
 }
 
 app.Run();

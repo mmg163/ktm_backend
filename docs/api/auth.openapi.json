@@ -324,6 +324,22 @@
           "includeDescendants": { "type": "boolean", "enum": [true] }
         }
       },
+      "RulesScope": {
+        "type": "object",
+        "nullable": true,
+        "description": "Для admin и executive обе оси содержат [\"*\"]. Для manager departmentIds содержит UUID руководимых корней (включая потомков по смыслу области), roleIds содержит [\"*\"]. При отсутствии доступа значение null.",
+        "required": ["departmentIds", "roleIds"],
+        "properties": {
+          "departmentIds": {
+            "type": "array",
+            "items": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "string", "enum": ["*"] }] }
+          },
+          "roleIds": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["*"] }
+          }
+        }
+      },
       "LoginRequest": {
         "type": "object",
         "required": ["login", "secret"],
@@ -392,7 +408,7 @@
       },
       "MeResponse": {
         "type": "object",
-        "required": ["id", "login", "provider", "name", "groups", "role", "scope", "mustChangePassword"],
+        "required": ["id", "login", "provider", "name", "groups", "role", "scope", "mustChangePassword", "rulesCapabilities", "rulesScope"],
         "properties": {
           "id": {
             "type": "string",
@@ -419,6 +435,13 @@
           },
           "role": { "$ref": "#/components/schemas/IdentityRole" },
           "scope": { "$ref": "#/components/schemas/AccessScope" },
+          "rulesCapabilities": {
+            "type": "array",
+            "uniqueItems": true,
+            "description": "Admin получает все перечисленные возможности. Executive и manager с руководимыми корнями получают view и history. Без доступа, включая обязательную смену пароля, массив пуст.",
+            "items": { "type": "string", "enum": ["view", "history", "create", "edit", "toggle", "copy"] }
+          },
+          "rulesScope": { "$ref": "#/components/schemas/RulesScope" },
           "mustChangePassword": { "type": "boolean" },
           "employeeId": {
             "type": "string",

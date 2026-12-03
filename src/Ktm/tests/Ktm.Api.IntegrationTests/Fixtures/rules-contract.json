@@ -1,0 +1,12 @@
+{
+  "requiredRuleFields": ["id", "revision", "name", "typeId", "sourceId", "status", "condition", "action", "scope", "updatedAt"],
+  "editableExample": {
+    "typeId": "presence",
+    "sourceId": "skud",
+    "status": "active",
+    "condition": { "fieldId": "lateMinutes", "operator": "gt", "threshold": 5, "unit": "мин" },
+    "action": { "kind": "score", "weightPoints": 2 },
+    "scope": { "departmentIds": ["*"], "roleIds": ["*"] }
+  },
+  "readOnlyCodes": ["SYS-01", "ALL-02"]
+}

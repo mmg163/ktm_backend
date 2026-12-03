@@ -97,9 +97,15 @@ public sealed class EmployeeDeliveryTests(IdentityFixture fixture) : IClassFixtu
             Assert.Equal(childDepartment, resolved.DepartmentId);
         }
 
-        var managerScope = (await GetAsync(manager, "/api/v1/auth/me")).GetProperty("scope");
+        var managerProfile = await GetAsync(manager, "/api/v1/auth/me");
+        var managerScope = managerProfile.GetProperty("scope");
         Assert.Equal("departments", managerScope.GetProperty("kind").GetString());
         Assert.Equal(managedDepartment, Assert.Single(managerScope.GetProperty("departmentIds").EnumerateArray()).GetGuid());
+        Assert.Equal(new[] { "view", "history" }, managerProfile.GetProperty("rulesCapabilities")
+            .EnumerateArray().Select(value => value.GetString()).ToArray());
+        var rulesScope = managerProfile.GetProperty("rulesScope");
+        Assert.Equal(managedDepartment, Assert.Single(rulesScope.GetProperty("departmentIds").EnumerateArray()).GetGuid());
+        Assert.Equal("*", Assert.Single(rulesScope.GetProperty("roleIds").EnumerateArray()).GetString());
         var manageSearch = await GetAsync(manager, "/api/v1/employees/search");
         Assert.Equal(2, manageSearch.GetProperty("total").GetInt32());
         var visible = manageSearch.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetGuid()).ToArray();
