@@ -66,7 +66,7 @@ services:
     env_file: .env.data-saver
     environment:
       HostedServices__DataSaver__Enabled: "true"
-      HostedServices__Binding__Enabled: "false"
+      HostedServices__Binding__Enabled: "${BINDING_ENABLED:-true}"
       HostedServices__Interpretation__Enabled: "false"
       DataSaver__Postgres__Host: ${DB_HOST:?Set DB_HOST in .env}
       DataSaver__Postgres__Port: ${DB_PORT:-5432}
@@ -74,6 +74,11 @@ services:
       DataSaver__Postgres__SslMode: ${DB_SSL_MODE:-Require}
       DataSaver__Postgres__Username: ktm_app
       DataSaver__Postgres__PasswordFile: /run/secrets/ktm_app_password
+      Ktm__Binding__Postgres__Host: ${DB_HOST:?Set DB_HOST in .env}
+      Ktm__Binding__Postgres__Port: ${DB_PORT:-5432}
+      Ktm__Binding__Postgres__Database: ${DB_NAME:?Set DB_NAME in .env}
+      Ktm__Binding__Postgres__Username: ktm_app
+      Ktm__Binding__Postgres__Password_FILE: /run/secrets/ktm_app_password
       Identity__Tokens__Issuer: ${JWT_ISSUER:?Set JWT_ISSUER in .env}
       Identity__Tokens__Audience: ${JWT_AUDIENCE:?Set JWT_AUDIENCE in .env}
       Identity__Tokens__SigningKeys__0__Kid: ${JWT_KEY_ID:?Set JWT_KEY_ID in .env}

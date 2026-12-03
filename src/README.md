@@ -26,8 +26,9 @@ Solution содержит публичный REST API `Ktm.Api` для фрон�
 - журнал неизменяем: сервис работает под ролью `ktm_app` (`SELECT, INSERT`), корректировки - отдельными записями;
 - недоступность БД или Kafka не теряет данные: пачка повторяется с нарастающей паузой, партиции стоят на паузе.
 
-Фронтенд `ktm_revisor` находится в отдельном репозитории. Обработчики Binding и Interpretation
-находятся на этапе каркаса (раздел 9). Правила контроля качества данных описаны в разделе 7.
+Фронтенд `ktm_revisor` находится в отдельном репозитории. Binding привязывает события к сотрудникам,
+а Interpretation пока представлен каркасом. Запуск Binding описан в [разделе 9](#9-локальный-контур-ядра).
+Правила контроля качества данных описаны в разделе 7.
 
 Все пять временных колонок журнала после `V005` имеют тип `timestamp without time zone` и содержат
 UTC (ADR-0007). Data Saver нормализует `DateTimeOffset` в UTC и отправляет через Npgsql `Timestamp`
@@ -434,8 +435,8 @@ curl -sS "$BASE/admin/v1/reprocessing/jobs" -H "Authorization: Bearer $KTM_DATA_
 
 `Ktm.Api` обслуживает HTTP, `Ktm.HostedServices` выбирает фоновые обработчики.
 `HostedServices__DataSaver__Enabled` по умолчанию `true`, `HostedServices__Binding__Enabled`
-и `HostedServices__Interpretation__Enabled` — `false`. У Binding и Interpretation пока
-только каркасы, обработка событий появится в последующем изменении.
+и `HostedServices__Interpretation__Enabled` — `false`. Binding обрабатывает события из журнала,
+Interpretation пока зарегистрирован как каркас.
 
 В корне репозитория создайте каталог `deploy/local/secrets` и файлы с паролями
 `postgres_password`, `ktm_migrator_password`, `ktm_app_password`. Файлы предназначены для локальной
@@ -467,6 +468,68 @@ Kafka — на `localhost:19092`. Для запуска API с авториза�
 
 EF Core используется для CRUD с отдельным scoped `DbContext` на модуль. Миграции схемы —
 только SQL-файлы `db/migrations`, применяемые разовой задачей под `ktm_migrator`.
+
+### 9.1. Привязка событий к сотрудникам
+
+Миграция `V012__binding.sql` создаёт хранилище привязок и правил. Примените её вместе с
+предыдущими миграциями до запуска Binding и API. Воркер читает `ktm.events`, сопоставляет
+идентификатор или устройство с сотрудником и добавляет результат в `ktm.event_bindings`.
+Результат имеет статус `bound`, `ambiguous` или `unmatched`. После изменения соответствий
+нерешённые события пересматриваются с добавлением новой версии. Журнал привязок доступен
+только на добавление, актуальная версия читается через `ktm.event_bindings_current`.
+Потребители учитывают текущие привязки `bound`.
+
+Для запуска отдельного обработчика из корня репозитория после подготовки локальной БД задайте
+переменные в PowerShell и запустите хост:
+
+```powershell
+$env:HostedServices__DataSaver__Enabled = 'false'
+$env:HostedServices__Binding__Enabled = 'true'
+$env:Ktm__Binding__Postgres__Host = 'localhost'
+$env:Ktm__Binding__Postgres__Port = '15432'
+$env:Ktm__Binding__Postgres__Database = 'ktm_revisor'
+$env:Ktm__Binding__Postgres__Username = 'ktm_app'
+$env:Ktm__Binding__Postgres__Password_FILE = (Resolve-Path 'deploy/local/secrets/ktm_app_password').Path
+dotnet run --project src/Ktm/Ktm.HostedServices
+```
+
+В этом режиме Kafka для Binding не требуется. Для совместного запуска задайте настройки
+Data Saver из раздела выше и `HostedServices__DataSaver__Enabled=true`, сохранив параметры
+Binding. В объединённом Compose-контуре настройка включения обработчика описана в
+[инструкции развёртывания backend](../deploy/backend/README.md). В нём Binding включён по
+умолчанию, `BINDING_ENABLED=false` отключает обработчик. Отдельный контур Data Saver описан
+в [deploy/data-saver](../deploy/data-saver/).
+
+При отдельном запуске хост регистрирует проверку `binding` через `HealthCheckService` и пишет
+переходы `Binding ready` и `Binding not ready`. HTTP-маршрут health в этом режиме не
+поднимается. При совместном запуске `/health/ready` дополнительно возвращает 503 с причиной
+`binding_not_ready`, пока снимок не загружен или БД недоступна. Воркер удерживает PostgreSQL
+advisory lock `7305`, поэтому активен один экземпляр обработчика.
+
+Параметры `Binding__*` проверяются при старте включённого обработчика:
+
+| Переменная | По умолчанию | Назначение |
+|---|---|---|
+| `Binding__PollInterval` | `00:00:01` | Период основного прохода |
+| `Binding__SafetyLag` | `00:00:02` | Задержка перед обработкой полученных событий |
+| `Binding__BatchSize` | `500` | Максимальное число событий на страницу |
+| `Binding__GapWindow` | `00:10:00` | Окно поиска пропущенных событий |
+| `Binding__GapScanInterval` | `00:01:00` | Интервал поиска пропусков |
+| `Binding__CacheTtl` | `00:00:30` | Время жизни снимка справочников |
+| `Binding__ErrorSummaryInterval` | `00:05:00` | Интервал агрегирования нерешённых событий в логе |
+
+Все интервалы, кроме `SafetyLag`, должны быть положительными. `SafetyLag` может быть равен нулю,
+`GapWindow` должен превышать его, а `BatchSize` должен быть больше нуля. Сводные логи содержат
+источник, причину и количество событий без идентификаторов и payload.
+
+Если событие становится видимым позади курсора после выхода из окна поиска пропусков, оно может
+остаться в журнале без привязки и очереди уточнений. Такой результат возможен после позднего
+коммита или длительного простоя воркера. Граница гарантии и целевая архитектура описаны в
+[ADR-0014](../docs/adr/0014-be-05-binding-watermark.md).
+
+Управление правилами доступно администратору, чтение правил и очереди уточнений — администратору
+и кадровику. Контракт и примеры запросов находятся в [binding.openapi.json](../docs/api/binding.openapi.json)
+и [binding.http](../docs/api/binding.http).
 
 ## 10. Аутентификация и управление доступом API
 
@@ -631,19 +694,3 @@ AUTH-05. Список поддерживает фильтры `q`, `role`, `acti
 карточки сотрудника или подразделения возвращает `404` и для отсутствующей записи, и для
 записи за пределами области доступа.
 [Контракт сотрудников](../docs/api/employees.openapi.json) · [Примеры работы с карточками](../docs/api/employees.http)
-
-### Binding
-
-`HostedServices__Binding__Enabled=true` включает обработчик без Kafka. Подключение задаётся через
-`Ktm__Binding__Postgres__Host`, `Port`, `Database`, `Username` и `Password` либо `Password_FILE`.
-В секции `Binding` доступны параметры `PollInterval` (00:00:01), `SafetyLag` (00:00:02),
-`BatchSize` (500), `GapWindow` (00:10:00), `GapScanInterval` (00:01:00),
-`CacheTtl` (00:00:30), `ErrorSummaryInterval` (00:05:00). Все интервалы, кроме SafetyLag,
-положительные, окно пропусков больше SafetyLag. События без успешной привязки суммируются в логе
-по группе без персональных идентификаторов и payload.
-
-В режиме отдельного фонового хоста зарегистрирована проверка готовности `binding` через
-`HealthCheckService` и пишутся переходы `Binding ready` / `Binding not ready`. При совместном
-запуске с Data Saver существующий `/health/ready` дополнительно возвращает 503 с причиной
-`binding_not_ready`, пока снимок не загружен или БД недоступна. Экземпляр воркера захватывает
-PostgreSQL advisory lock 7305. Размер окна восстановления и его ограничения описаны в ADR-0014.
