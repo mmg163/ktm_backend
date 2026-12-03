@@ -1,0 +1,74 @@
+### KTM Employees API (BE-03)
+### Контракт: docs/api/employees.openapi.json. Подставьте тестовые токены и UUID после импорта BE-02.
+@baseUrl = http://localhost:5143
+@hrToken = <hr-access-token>
+@employeeToken = <employee-access-token>
+@adminToken = <admin-access-token>
+@employeeId = 11111111-1111-4111-8111-111111111111
+@otherEmployeeId = 22222222-2222-4222-8222-222222222222
+@departmentId = 33333333-3333-4333-8333-333333333333
+@childDepartmentId = 44444444-4444-4444-8444-444444444444
+@identifierId = 55555555-5555-4555-8555-555555555555
+
+### Поиск, 200
+GET {{baseUrl}}/api/v1/employees/search?departmentIds={{departmentId}}&departmentIds={{childDepartmentId}}&sort=rating&order=desc
+Authorization: Bearer {{hrToken}}
+
+### Поиск под сотрудником, 403
+GET {{baseUrl}}/api/v1/employees/search
+Authorization: Bearer {{employeeToken}}
+
+### Создание, 201 и Location
+POST {{baseUrl}}/api/v1/employees
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{"lastName":"Примеров","firstName":"Иван","tabNumber":"TEST-0901","departmentId":"{{departmentId}}","profile":{"workplace":"Тестовый цех"},"identifiers":[{"source":"skud","externalId":"990001"}]}
+
+### Карточка сотрудника, 200
+GET {{baseUrl}}/api/v1/employees/{{employeeId}}
+Authorization: Bearer {{hrToken}}
+
+### Чужая карточка под сотрудником, 404
+GET {{baseUrl}}/api/v1/employees/{{otherEmployeeId}}
+Authorization: Bearer {{employeeToken}}
+
+### Обновление, 200. Null очищает телефон, остальные поля сохраняются.
+PATCH {{baseUrl}}/api/v1/employees/{{employeeId}}
+Authorization: Bearer {{hrToken}}
+Content-Type: application/merge-patch+json
+
+{"profile":{"workPhone":null,"workplace":"Тестовый цех, пост 3"}}
+
+### Обновить СКУД-идентификатор, 200
+POST {{baseUrl}}/api/v1/employees/{{employeeId}}/identifiers
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{"source":"skud","externalId":"990002"}
+
+### Закрыть идентификатор, 200
+DELETE {{baseUrl}}/api/v1/employees/{{employeeId}}/identifiers/{{identifierId}}
+Authorization: Bearer {{hrToken}}
+
+### Архивировать, 200
+POST {{baseUrl}}/api/v1/employees/{{employeeId}}/archive
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{"dismissedAt":"2026-12-01","reason":"Проверка архивирования"}
+
+### Восстановить, 200
+POST {{baseUrl}}/api/v1/employees/{{employeeId}}/restore
+Authorization: Bearer {{adminToken}}
+
+### Список дублей, 200
+GET {{baseUrl}}/api/v1/employees/duplicates
+Authorization: Bearer {{hrToken}}
+
+### Явно пометить дубль, 200
+POST {{baseUrl}}/api/v1/employees/{{otherEmployeeId}}/mark-duplicate
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"duplicateOfId":"{{employeeId}}"}

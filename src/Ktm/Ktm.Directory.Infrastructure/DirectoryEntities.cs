@@ -37,6 +37,8 @@ public sealed class EmployeeEntity
     public bool HasThinClient { get; set; }
     public string Source { get; set; } = "manual";
     public DateTime? ArchivedAt { get; set; }
+    public string? ArchiveReason { get; set; }
+    public Guid? DuplicateOf { get; set; }
     public Guid? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

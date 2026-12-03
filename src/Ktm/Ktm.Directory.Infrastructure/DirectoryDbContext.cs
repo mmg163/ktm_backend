@@ -7,6 +7,7 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
 {
     public DbSet<DepartmentEntity> Departments => Set<DepartmentEntity>();
     public DbSet<EmployeeEntity> Employees => Set<EmployeeEntity>();
+    public DbSet<EmployeeProfileEntity> EmployeeProfiles => Set<EmployeeProfileEntity>();
     public DbSet<DepartmentSkudLinkEntity> DepartmentSkudLinks => Set<DepartmentSkudLinkEntity>();
     public DbSet<JobRoleEntity> JobRoles => Set<JobRoleEntity>();
     public DbSet<EmployeeIdentifierEntity> EmployeeIdentifiers => Set<EmployeeIdentifierEntity>();
@@ -17,6 +18,7 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("ktm");
+        modelBuilder.ApplyConfiguration(new EmployeeProfileConfiguration());
         modelBuilder.Entity<DepartmentEntity>(entity =>
         {
             entity.ToTable("departments");
@@ -32,6 +34,10 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
             entity.HasOne<DepartmentEntity>().WithMany().HasForeignKey(item => item.DepartmentId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<JobRoleEntity>().WithMany().HasForeignKey(item => item.JobRoleId).OnDelete(DeleteBehavior.Restrict);
             entity.Property(item => item.DisplayName).ValueGeneratedOnAddOrUpdate();
+            entity.HasOne<EmployeeEntity>().WithMany().HasForeignKey(item => item.DuplicateOf)
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasIndex(item => item.DuplicateOf).HasDatabaseName("ix_employees_duplicate_of")
+                .HasFilter("duplicate_of IS NOT NULL");
         });
         modelBuilder.Entity<DepartmentSkudLinkEntity>(entity =>
         {
