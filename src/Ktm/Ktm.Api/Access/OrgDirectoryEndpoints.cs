@@ -19,7 +19,8 @@ internal static class OrgDirectoryEndpoints
         var group = endpoints.MapGroup("/api/v1").WithTags("directory").RequireAuthorization(Policies.OrgRead);
         group.ProducesProblem(401).ProducesProblem(403);
         group.MapGet("/departments", ListDepartmentsAsync).WithName("ListDepartments")
-            .WithSummary("List departments")
+            .WithSummary("Получить оргструктуру")
+            .WithDescription("Возвращает доступные подразделения деревом или плоским списком. Можно выбрать поддерево по `parentId` и включить неактивные подразделения.")
             .Produces<DepartmentTreeCollection>().ProducesProblem(400)
             .AddOpenApiOperationTransformer(async (operation, context, cancellationToken) =>
             {
@@ -42,7 +43,8 @@ internal static class OrgDirectoryEndpoints
                 SetParameterSchema(operation, "parentId", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" });
             });
         group.MapGet("/departments/{id}", GetDepartmentAsync).WithName("GetDepartment")
-            .WithSummary("Get a department")
+            .WithSummary("Получить карточку подразделения")
+            .WithDescription("Возвращает сведения о подразделении по UUID, включая существующие сопоставления с подразделениями СКУД.")
             .Produces<DepartmentDetail>().ProducesProblem(400).ProducesProblem(404)
             .AddOpenApiOperationTransformer((operation, _, _) =>
             {
@@ -50,7 +52,8 @@ internal static class OrgDirectoryEndpoints
                 return Task.CompletedTask;
             });
         group.MapGet("/job-roles", GetJobRolesAsync).WithName("ListJobRoles")
-            .WithSummary("List job roles")
+            .WithSummary("Получить справочник должностных ролей")
+            .WithDescription("Возвращает страницу должностных ролей. Поддерживает фильтр по категории и поиск `q` по коду и названию.")
             .Produces<JobRolePage>().ProducesProblem(400)
             .AddOpenApiOperationTransformer((operation, _, _) =>
             {
@@ -71,7 +74,9 @@ internal static class OrgDirectoryEndpoints
             });
         group.MapGet("/work-schedules", async (DirectoryDbContext directory, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await ListWorkSchedulesAsync(directory, cancellationToken)))
-            .WithName("ListWorkSchedules").WithSummary("List active work schedules");
+            .WithName("ListWorkSchedules")
+            .WithSummary("Получить список рабочих графиков")
+            .WithDescription("Возвращает активные шаблоны графиков, которые можно назначать сотрудникам.");
     }
 
     private static async Task<IResult> ListDepartmentsAsync(string? format, string? includeInactive, string? parentId,

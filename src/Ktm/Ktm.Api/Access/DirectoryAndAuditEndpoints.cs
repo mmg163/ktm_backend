@@ -12,11 +12,15 @@ internal static class DirectoryAndAuditEndpoints
     public static void MapDirectoryAndAuditEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/directory/employees", ListEmployeesAsync)
-            .WithName("ListDirectoryEmployees").WithTags("directory").WithMetadata(new AdminOperation("directory.employee.list", "employeeDirectory")).RequireAuthorization()
+            .WithName("ListDirectoryEmployees")
+            .WithSummary("Получить справочник сотрудников")
+            .WithDescription("Возвращает страницу сотрудников из подразделений в пределах назначенной области доступа.").WithTags("directory").WithMetadata(new AdminOperation("directory.employee.list", "employeeDirectory")).RequireAuthorization()
             .Produces<DirectoryEmployeePage>().ProducesProblem(400).ProducesProblem(401)
             .ProducesProblem(403).ProducesProblem(503);
         app.MapGet("/api/v1/admin/audit", ListAuditAsync)
-            .WithName("ListAdminAudit").WithTags("admin-audit").WithMetadata(new AdminOperation("audit.list", "auditJournal")).RequireAuthorization()
+            .WithName("ListAdminAudit")
+            .WithSummary("Получить журнал административных действий")
+            .WithDescription("Возвращает страницу записей аудита. Поддерживает фильтры по ID события и идентификатору запроса `traceId`.").WithTags("admin-audit").WithMetadata(new AdminOperation("audit.list", "auditJournal")).RequireAuthorization()
             .Produces<AuditPage>().ProducesProblem(400).ProducesProblem(401)
             .ProducesProblem(403).ProducesProblem(503);
     }

@@ -21,22 +21,30 @@ internal static class AdminEndpoints
             var (actualPage, actualSize) = Pagination(page, pageSize);
             return Results.Ok(await service.ListUsersAsync(Actor(http), Trace(http), actualPage, actualSize, ct));
         })
-            .WithName("ListAdminUsers").Produces<AdminPage<AdminUser>>().WithMetadata(new AdminOperation("user.list", "user"));
+            .WithName("ListAdminUsers")
+            .WithSummary("Получить список учётных записей")
+            .WithDescription("Возвращает страницу учётных записей с их статусами и назначениями ролей.").Produces<AdminPage<AdminUser>>().WithMetadata(new AdminOperation("user.list", "user"));
         group.MapGet("/users/{userId:guid}", async (Guid userId, IAccessAdministration service, HttpContext http, CancellationToken ct) =>
             Results.Ok(await service.GetUserAsync(Actor(http), Trace(http), userId, ct)))
-            .WithName("GetAdminUser").Produces<AdminUser>().WithMetadata(new AdminOperation("user.get", "user", "userId"));
+            .WithName("GetAdminUser")
+            .WithSummary("Получить учётную запись по ID")
+            .WithDescription("Возвращает данные учётной записи, её назначения ролей и связь с карточкой сотрудника.").Produces<AdminUser>().WithMetadata(new AdminOperation("user.get", "user", "userId"));
         group.MapPost("/users", async (CreateUserRequest request, IAccessAdministration service, HttpContext http, CancellationToken ct) =>
         {
             ValidateText(request.Login, 200); ValidateText(request.DisplayName, 200); ValidateText(request.Password, 1024);
             if (request.Provider is not null and not "local") throw new AccessException(400, "validation_failed");
             var user = await service.CreateUserAsync(Actor(http), Trace(http), request, ct);
             return Results.Created($"/api/v1/admin/users/{user.Id}", user);
-        }).WithName("CreateAdminUser").Produces<AdminUser>(201).WithMetadata(new AdminOperation("user.create", "user"));
+        }).WithName("CreateAdminUser")
+            .WithSummary("Создать локальную учётную запись")
+            .WithDescription("Создаёт учётную запись с указанными логином, отображаемым именем и паролем.").Produces<AdminUser>(201).WithMetadata(new AdminOperation("user.create", "user"));
         group.MapPut("/users/{userId:guid}/status", async (Guid userId, DeactivateRequest request, IAccessAdministration service, HttpContext http, CancellationToken ct) =>
         {
             if (request.Active is not false) throw new AccessException(400, "validation_failed");
             return Results.Ok(await service.DeactivateUserAsync(Actor(http), Trace(http), userId, ct));
-        }).WithName("DeactivateAdminUser").Produces<AdminUser>().WithMetadata(new AdminOperation("user.deactivate", "user", "userId"));
+        }).WithName("DeactivateAdminUser")
+            .WithSummary("Деактивировать учётную запись")
+            .WithDescription("Принимает `active: false`, отключает учётную запись и отзывает её сессии.").Produces<AdminUser>().WithMetadata(new AdminOperation("user.deactivate", "user", "userId"));
         group.MapPut("/users/{userId:guid}/role-assignments", async (Guid userId, ReplaceAssignmentsRequest request, IAccessAdministration service, HttpContext http, CancellationToken ct) =>
         {
             if (request.Assignments is null || request.Assignments.Any(x => x is null || x.Scope is null || x.RoleId == Guid.Empty ||
@@ -44,45 +52,63 @@ internal static class AdminEndpoints
                 request.Assignments.Distinct().Count() != request.Assignments.Count)
                 throw new AccessException(400, "validation_failed");
             return Results.Ok(await service.ReplaceAssignmentsAsync(Actor(http), Trace(http), userId, request.Assignments, ct));
-        }).WithName("ReplaceAdminUserAssignments").Produces<AdminUser>().WithMetadata(new AdminOperation("user.assignments.replace", "user", "userId"));
+        }).WithName("ReplaceAdminUserAssignments")
+            .WithSummary("Заменить назначения ролей пользователя")
+            .WithDescription("Заменяет весь набор назначений. Для каждого назначения укажите ID роли и глобальную область либо ID подразделения.").Produces<AdminUser>().WithMetadata(new AdminOperation("user.assignments.replace", "user", "userId"));
         group.MapPut("/users/{userId:guid}/employee", async (Guid userId, SetEmployeeRequest request, IAccessAdministration service, HttpContext http, CancellationToken ct) =>
             Results.Ok(await service.SetEmployeeAsync(Actor(http), Trace(http), userId, request.EmployeeId, ct)))
-            .WithName("SetAdminUserEmployee").Produces<AdminUser>().WithMetadata(new AdminOperation("user.employee.set", "user", "userId"));
+            .WithName("SetAdminUserEmployee")
+            .WithSummary("Связать учётную запись с сотрудником")
+            .WithDescription("Устанавливает связь с карточкой по `employeeId`. Значение `null` снимает связь.").Produces<AdminUser>().WithMetadata(new AdminOperation("user.employee.set", "user", "userId"));
         group.MapPost("/users/{userId:guid}/password-reset", async (Guid userId, ResetPasswordRequest request, IAccessAdministration service, HttpContext http, CancellationToken ct) =>
         {
             ValidateText(request.NewPassword, 1024);
             await service.ResetPasswordAsync(Actor(http), Trace(http), userId, request.NewPassword!, ct);
             return Results.NoContent();
-        }).WithName("ResetAdminUserPassword").Produces(204).WithMetadata(new AdminOperation("user.password.reset", "user", "userId"));
+        }).WithName("ResetAdminUserPassword")
+            .WithSummary("Сбросить пароль учётной записи")
+            .WithDescription("Устанавливает указанный новый пароль локальной учётной записи и отзывает её сессии.").Produces(204).WithMetadata(new AdminOperation("user.password.reset", "user", "userId"));
 
         group.MapGet("/roles", async (int? page, int? pageSize, IAccessAdministration service, HttpContext http, CancellationToken ct) =>
         {
             var (actualPage, actualSize) = Pagination(page, pageSize);
             return Results.Ok(await service.ListRolesAsync(Actor(http), Trace(http), actualPage, actualSize, ct));
         })
-            .WithName("ListAdminRoles").Produces<AdminPage<AdminRole>>().WithMetadata(new AdminOperation("role.list", "role"));
+            .WithName("ListAdminRoles")
+            .WithSummary("Получить список ролей доступа")
+            .WithDescription("Возвращает страницу ролей с их статусами и разрешениями.").Produces<AdminPage<AdminRole>>().WithMetadata(new AdminOperation("role.list", "role"));
         group.MapGet("/roles/{roleId:guid}", async (Guid roleId, IAccessAdministration service, HttpContext http, CancellationToken ct) =>
             Results.Ok(await service.GetRoleAsync(Actor(http), Trace(http), roleId, ct)))
-            .WithName("GetAdminRole").Produces<AdminRole>().WithMetadata(new AdminOperation("role.get", "role", "roleId"));
+            .WithName("GetAdminRole")
+            .WithSummary("Получить роль доступа по ID")
+            .WithDescription("Возвращает сведения о роли и список её разрешений.").Produces<AdminRole>().WithMetadata(new AdminOperation("role.get", "role", "roleId"));
         group.MapPost("/roles", async (CreateRoleRequest request, IAccessAdministration service, HttpContext http, CancellationToken ct) =>
         {
             ValidateCode(request.Code, false); ValidateText(request.DisplayName, 200); ValidateCodes(request.PermissionCodes);
             var role = await service.CreateRoleAsync(Actor(http), Trace(http), request, ct);
             return Results.Created($"/api/v1/admin/roles/{role.Id}", role);
-        }).WithName("CreateAdminRole").Produces<AdminRole>(201).WithMetadata(new AdminOperation("role.create", "role"));
+        }).WithName("CreateAdminRole")
+            .WithSummary("Создать роль доступа")
+            .WithDescription("Создаёт роль с уникальным кодом, отображаемым именем и выбранными разрешениями.").Produces<AdminRole>(201).WithMetadata(new AdminOperation("role.create", "role"));
         group.MapPut("/roles/{roleId:guid}/status", async (Guid roleId, DeactivateRequest request, IAccessAdministration service, HttpContext http, CancellationToken ct) =>
         {
             if (request.Active is not false) throw new AccessException(400, "validation_failed");
             return Results.Ok(await service.DeactivateRoleAsync(Actor(http), Trace(http), roleId, ct));
-        }).WithName("DeactivateAdminRole").Produces<AdminRole>().WithMetadata(new AdminOperation("role.deactivate", "role", "roleId"));
+        }).WithName("DeactivateAdminRole")
+            .WithSummary("Деактивировать роль доступа")
+            .WithDescription("Переводит роль в неактивное состояние по запросу с `active: false`.").Produces<AdminRole>().WithMetadata(new AdminOperation("role.deactivate", "role", "roleId"));
         group.MapPut("/roles/{roleId:guid}/permissions", async (Guid roleId, ReplacePermissionsRequest request, IAccessAdministration service, HttpContext http, CancellationToken ct) =>
         {
             ValidateCodes(request.PermissionCodes);
             return Results.Ok(await service.ReplacePermissionsAsync(Actor(http), Trace(http), roleId, request.PermissionCodes!, ct));
-        }).WithName("ReplaceAdminRolePermissions").Produces<AdminRole>().WithMetadata(new AdminOperation("role.permissions.replace", "role", "roleId"));
+        }).WithName("ReplaceAdminRolePermissions")
+            .WithSummary("Заменить разрешения роли")
+            .WithDescription("Заменяет весь набор разрешений роли кодами из каталога разрешений.").Produces<AdminRole>().WithMetadata(new AdminOperation("role.permissions.replace", "role", "roleId"));
         group.MapGet("/permissions", async (IAccessAdministration service, HttpContext http, CancellationToken ct) =>
             Results.Ok(new PermissionCatalog(await service.ListPermissionsAsync(Actor(http), Trace(http), ct))))
-            .WithName("ListAdminPermissions").Produces<PermissionCatalog>().WithMetadata(new AdminOperation("permission.list", "permissionCatalog"));
+            .WithName("ListAdminPermissions")
+            .WithSummary("Получить каталог разрешений")
+            .WithDescription("Возвращает разрешения, которые можно включить в роли доступа.").Produces<PermissionCatalog>().WithMetadata(new AdminOperation("permission.list", "permissionCatalog"));
     }
 
     internal static async ValueTask<object?> HandleErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)

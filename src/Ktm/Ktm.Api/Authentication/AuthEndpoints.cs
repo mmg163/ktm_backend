@@ -13,17 +13,26 @@ internal static class AuthEndpoints
     public static RouteGroupBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/auth").WithTags("auth");
-        group.MapPost("/login", LoginAsync).WithName("Login").AllowAnonymous();
+        group.MapPost("/login", LoginAsync).WithName("Login")
+            .WithSummary("Войти в КТМ")
+            .WithDescription("Проверяет логин и пароль и выдаёт токены доступа и обновления.").AllowAnonymous();
         group.MapPost("/refresh", RefreshAsync).WithName("RefreshTokens")
+            .WithSummary("Обновить токены")
+            .WithDescription("Принимает токен обновления и выдаёт новую пару токенов для текущей сессии.")
             .AllowAnonymous().Produces<TokenPair>().ProducesProblem(403)
             .WithMetadata(new RequestSizeLimitAttribute(16 * 1024));
         group.MapPost("/logout", LogoutAsync).WithName("Logout")
+            .WithSummary("Выйти из КТМ")
+            .WithDescription("Завершает сессию по токену обновления.")
             .AllowAnonymous()
             .WithMetadata(new RequestSizeLimitAttribute(16 * 1024));
         group.MapGet("/me", MeAsync).WithName("GetCurrentUser").RequireAuthorization(Policies.PasswordSetup)
+            .WithSummary("Получить данные текущего пользователя")
+            .WithDescription("Возвращает данные учётной записи, идентификатор связанного сотрудника, основную роль и область доступа.")
             .Produces<MeResponse>().ProducesProblem(401);
         group.MapPost("/change-password", ChangePasswordAsync).WithName("ChangePassword").RequireAuthorization(Policies.PasswordSetup)
-            .WithSummary("Change the current user's local password.")
+            .WithSummary("Изменить свой пароль")
+            .WithDescription("Устанавливает новый пароль локальной учётной записи после проверки текущего пароля.")
             .Produces(StatusCodes.Status204NoContent).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403);
         return group;
     }
