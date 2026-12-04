@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
     <ItemGroup>
+        <ProjectReference Include="..\Ktm.Binding.Infrastructure\Ktm.Binding.Infrastructure.csproj" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi"/>
         <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI"/>
         <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer"/>

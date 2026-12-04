@@ -47,6 +47,7 @@ internal static class BearerAuthentication
             AddRolePolicy(Policies.ReportsRead, Hr, Executive, Admin);
             AddRolePolicy(Policies.AdminOnly, Admin);
             AddRolePolicy(Policies.WorkplaceZonesRead, Hr, Admin);
+            AddRolePolicy(Policies.BindingRead, Hr, Admin);
 
             void AddRolePolicy(string name, params string[] roles) =>
                 options.AddPolicy(name, policy => policy.Combine(applicationAccess)

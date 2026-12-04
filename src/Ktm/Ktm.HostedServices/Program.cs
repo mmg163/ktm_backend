@@ -51,8 +51,7 @@ static void AddCoreWorkers(IServiceCollection services, IConfiguration configura
 {
     if (configuration.GetValue<bool>("HostedServices:Binding:Enabled"))
     {
-        services.AddModuleDatabase<BindingDbContext>(configuration, "Ktm:Binding:Postgres");
-        services.AddHostedService<BindingService>();
+        services.AddBindingWorker(configuration);
     }
     if (configuration.GetValue<bool>("HostedServices:Directory:Enabled"))
     {

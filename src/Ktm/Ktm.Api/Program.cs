@@ -1,6 +1,7 @@
 using Ktm.Shared;
 using Microsoft.Extensions.Options;
 using Ktm.Directory.Infrastructure;
+using Ktm.Binding.Infrastructure;
 using Ktm.Identity.Infrastructure;
 using Ktm.HostedServices;
 using Ktm.Api.Authentication;
@@ -74,6 +75,9 @@ builder.AddEmployeeRating();
 if (builder.Configuration.GetSection("Ktm:Api:Postgres").Exists())
 {
     builder.Services.AddModuleDatabase<DirectoryDbContext>(builder.Configuration, "Ktm:Api:Postgres");
+    builder.Services.AddModuleDatabase<BindingAdminDbContext>(builder.Configuration, "Ktm:Api:Postgres");
+    builder.Services.AddScoped<BindingApiService>();
+    builder.Services.AddScoped<BindingQueueService>();
     builder.Services.AddDirectoryServices(options => builder.Configuration.GetSection("Directory:DefaultSchedule").Bind(options));
     builder.Services.AddScoped<DirectoryImportService>();
     builder.Services.AddSkudDirectoryLinker(builder.Configuration);
@@ -170,6 +174,7 @@ if (identityEnabled)
     app.MapDirectoryAndAuditEndpoints();
     app.MapOrgDirectoryEndpoints();
     app.MapEmployeeEndpoints();
+    app.MapBindingEndpoints();
 }
 
 app.Run();
