@@ -6,28 +6,28 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="coverlet.collector" />
-        <PackageReference Include="Microsoft.NET.Test.Sdk" />
-        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
-        <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
-        <PackageReference Include="xunit" />
-        <PackageReference Include="xunit.runner.visualstudio" />
+        <PackageReference Include="coverlet.collector"/>
+        <PackageReference Include="Microsoft.NET.Test.Sdk"/>
+        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing"/>
+        <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing"/>
+        <PackageReference Include="xunit"/>
+        <PackageReference Include="xunit.runner.visualstudio"/>
     </ItemGroup>
 
     <ItemGroup>
-        <Using Include="Xunit" />
+        <Using Include="Xunit"/>
     </ItemGroup>
 
     <ItemGroup>
         <!-- Схема условия правил (docs/api) для сверки с компилятором условий -->
         <EmbeddedResource Include="..\..\..\..\docs\api\rejection-condition.schema.json"
-                          LogicalName="Ktm.DataSaver.Tests.Schemas.rejection-condition.schema.json" />
+                          LogicalName="Ktm.DataSaver.Tests.Schemas.rejection-condition.schema.json"/>
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\..\Ktm.DataSaver.Application\Ktm.DataSaver.Application.csproj" />
-        <ProjectReference Include="..\..\Ktm.DataSaver.Infrastructure\Ktm.DataSaver.Infrastructure.csproj" />
-        <ProjectReference Include="..\..\Ktm.HostedServices\Ktm.HostedServices.csproj" />
+        <ProjectReference Include="..\..\Ktm.DataSaver.Application\Ktm.DataSaver.Application.csproj"/>
+        <ProjectReference Include="..\..\Ktm.DataSaver.Infrastructure\Ktm.DataSaver.Infrastructure.csproj"/>
+        <ProjectReference Include="..\..\Ktm.HostedServices\Ktm.HostedServices.csproj"/>
     </ItemGroup>
 
 </Project>

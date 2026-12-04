@@ -19,7 +19,10 @@ internal static class InterpretationRuleModel
         {
             entity.ToTable("interpretation_rule_versions");
             entity.HasKey(item => new { item.RuleId, item.Version });
-            entity.HasOne<InterpretationRuleEntity>().WithMany().HasForeignKey(item => item.RuleId)
+            entity
+                .HasOne<InterpretationRuleEntity>()
+                .WithMany()
+                .HasForeignKey(item => item.RuleId)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.Property(item => item.Condition).HasColumnType("jsonb");
             entity.Property(item => item.Params).HasColumnType("jsonb");
@@ -32,7 +35,11 @@ internal static class InterpretationRuleModel
             entity.Property(item => item.ValidTo).HasColumnType("date");
         });
 
-        foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(entity => entity.GetProperties()))
+        foreach (
+            var property in modelBuilder
+                .Model.GetEntityTypes()
+                .SelectMany(entity => entity.GetProperties())
+        )
         {
             property.SetColumnName(JsonNamingPolicy.SnakeCaseLower.ConvertName(property.Name));
             if (property.ClrType == typeof(DateTime) || property.ClrType == typeof(DateTime?))

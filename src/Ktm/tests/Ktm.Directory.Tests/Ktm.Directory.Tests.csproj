@@ -1,16 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <IsTestProject>true</IsTestProject>
-    <IsPackable>false</IsPackable>
-  </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
-    <PackageReference Include="xunit" />
-    <PackageReference Include="xunit.runner.visualstudio" />
-  </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\..\Ktm.Directory.Application\Ktm.Directory.Application.csproj" />
-    <ProjectReference Include="..\..\Ktm.Directory.Infrastructure\Ktm.Directory.Infrastructure.csproj" />
-  </ItemGroup>
+    <PropertyGroup>
+        <IsTestProject>true</IsTestProject>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NET.Test.Sdk"/>
+        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing"/>
+        <PackageReference Include="xunit"/>
+        <PackageReference Include="xunit.runner.visualstudio"/>
+    </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\..\Ktm.Directory.Application\Ktm.Directory.Application.csproj"/>
+        <ProjectReference Include="..\..\Ktm.Directory.Infrastructure\Ktm.Directory.Infrastructure.csproj"/>
+    </ItemGroup>
 </Project>

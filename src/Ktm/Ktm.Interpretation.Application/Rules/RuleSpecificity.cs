@@ -9,5 +9,6 @@ public static class RuleSpecificity
         return (allRoles ? 0 : 2) + (allDepartments ? 0 : 1);
     }
 
-    private static bool IsWildcard(IReadOnlyList<string> values) => values.Count == 1 && values[0] == "*";
+    private static bool IsWildcard(IReadOnlyList<string> values) =>
+        values.Count == 1 && values[0] == "*";
 }
