@@ -61,9 +61,14 @@ internal sealed class BindingApiService(BindingAdminDbContext db, DirectoryDbCon
             db.RuleEmployees.RemoveRange(previous);
             await db.SaveChangesAsync(ct);
         }
-        row.Name = name.Trim(); row.Source = source; row.DeviceId = deviceId;
+        row.Name = name.Trim();
+        row.Source = source;
+        row.DeviceId = deviceId;
         row.WorkplaceLabel = string.IsNullOrWhiteSpace(workplaceLabel) ? null : workplaceLabel.Trim();
-        row.ValidFrom = from; row.ValidTo = to; row.IsActive = active; row.UpdatedAt = now;
+        row.ValidFrom = from;
+        row.ValidTo = to;
+        row.IsActive = active;
+        row.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
         db.RuleEmployees.AddRange(employeeIds.Select(employeeId => new BindingRuleEmployeeEntity { RuleId = row.RuleId, EmployeeId = employeeId }));
         await db.SaveChangesAsync(ct);
@@ -82,7 +87,9 @@ internal sealed class BindingApiService(BindingAdminDbContext db, DirectoryDbCon
             ?? throw new EmployeeOperationException(404, "binding-rule-not-found");
         if (row.IsActive)
         {
-            row.IsActive = false; row.ValidTo = DatabaseTime(time.GetUtcNow()); row.UpdatedAt = row.ValidTo.Value;
+            row.IsActive = false;
+            row.ValidTo = DatabaseTime(time.GetUtcNow());
+            row.UpdatedAt = row.ValidTo.Value;
             await db.SaveChangesAsync(ct);
             await AuditWriter.AppendAsync(db, AuditWriter.Create(time, actor, "binding-rule.delete", "binding-rule",
                 id.ToString(), traceId, "succeeded"), ct);

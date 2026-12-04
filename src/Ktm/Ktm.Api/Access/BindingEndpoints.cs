@@ -95,11 +95,18 @@ internal static class BindingEndpoints
     private static void ValidateRule(string? name, string? source, string? deviceId, DateTimeOffset from,
         DateTimeOffset? to, bool active, Guid[]? employeeIds)
     {
-        if (string.IsNullOrWhiteSpace(name) || source is null || !Sources.Contains(source, StringComparer.Ordinal) ||
-            string.IsNullOrWhiteSpace(deviceId) || deviceId.Length > 128 || from.Offset != TimeSpan.Zero ||
-            to is { } end && (end.Offset != TimeSpan.Zero || active && end <= from) ||
-            employeeIds is null || employeeIds.Length == 0 || employeeIds.Any(id => id == Guid.Empty) ||
-            employeeIds.Distinct().Count() != employeeIds.Length) throw Invalid();
+        if (string.IsNullOrWhiteSpace(name) ||
+            source is null ||
+            !Sources.Contains(source, StringComparer.Ordinal) ||
+            string.IsNullOrWhiteSpace(deviceId) ||
+            deviceId.Length > 128 ||
+            from.Offset != TimeSpan.Zero ||
+            (to is { } end && (end.Offset != TimeSpan.Zero || (active && end <= from))) ||
+            employeeIds is null ||
+            employeeIds.Length == 0 ||
+            employeeIds.Any(id => id == Guid.Empty) ||
+            employeeIds.Distinct().Count() != employeeIds.Length)
+            throw Invalid();
     }
 
     private static (int Page, int Size) Pagination(string? page, string? pageSize)
