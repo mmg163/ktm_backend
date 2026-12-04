@@ -1,6 +1,8 @@
 using System.Data.Common;
+using System.Text.Json.Nodes;
 using Ktm.Api.Authentication;
 using Ktm.Shared;
+using Microsoft.OpenApi;
 
 namespace Ktm.Api.Access;
 
@@ -11,9 +13,17 @@ internal static class BindingEndpoints
     internal static void MapBindingEndpoints(this IEndpointRouteBuilder app)
     {
         var rules = app.MapGroup("/api/v1/binding-rules").WithTags("binding-rules")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .WithMetadata(new EmployeeEndpointMetadata()).AddEndpointFilter(HandleProblemsAsync);
         rules.MapGet("", ListRulesAsync).RequireAuthorization(Policies.BindingRead)
-            .WithName("ListBindingRules").Produces<BindingRulePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+            .WithName("ListBindingRules").Produces<BindingRulePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                SetCommonQuerySchemas(operation);
+                SetParameterSchema(operation, "deviceId", new OpenApiSchema { Type = JsonSchemaType.String, MinLength = 1, MaxLength = 128 });
+                SetParameterSchema(operation, "active", new OpenApiSchema { Type = JsonSchemaType.Boolean });
+                return Task.CompletedTask;
+            });
         rules.MapPost("", CreateRuleAsync).RequireAuthorization(Policies.AdminOnly)
             .WithName("CreateBindingRule").Produces<BindingRuleResponse>(201).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(409);
         rules.MapPut("/{id:guid}", ReplaceRuleAsync).RequireAuthorization(Policies.AdminOnly)
@@ -21,11 +31,47 @@ internal static class BindingEndpoints
         rules.MapDelete("/{id:guid}", DeleteRuleAsync).RequireAuthorization(Policies.AdminOnly)
             .WithName("DeactivateBindingRule").Produces(204).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404);
         var bindings = app.MapGroup("/api/v1/bindings").WithTags("bindings")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .WithMetadata(new EmployeeEndpointMetadata()).AddEndpointFilter(HandleProblemsAsync);
         bindings.MapGet("/unmatched", ListUnmatchedAsync).RequireAuthorization(Policies.BindingRead)
-            .WithName("ListUnmatchedBindings").Produces<UnmatchedBindingPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+            .WithName("ListUnmatchedBindings").Produces<UnmatchedBindingPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                SetCommonQuerySchemas(operation);
+                SetParameterSchema(operation, "status", new OpenApiSchema
+                {
+                    Type = JsonSchemaType.String,
+                    Enum = [JsonValue.Create("ambiguous"), JsonValue.Create("unmatched")]
+                });
+                SetParameterSchema(operation, "from", new OpenApiSchema { Type = JsonSchemaType.String, Format = "date-time", Pattern = "Z$" });
+                SetParameterSchema(operation, "to", new OpenApiSchema { Type = JsonSchemaType.String, Format = "date-time", Pattern = "Z$" });
+                return Task.CompletedTask;
+            });
         bindings.MapPost("/resolve", ResolveAsync).RequireAuthorization(Policies.AdminOnly)
             .WithName("ResolveBinding").Produces<ResolveBindingResponse>(202).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(409);
+    }
+
+    private static void SetCommonQuerySchemas(OpenApiOperation operation)
+    {
+        SetParameterSchema(operation, "source", new OpenApiSchema
+        {
+            Type = JsonSchemaType.String,
+            Enum = Sources.Select(source => (JsonNode)JsonValue.Create(source)!).ToArray()
+        });
+        SetParameterSchema(operation, "page", new OpenApiSchema
+        {
+            Type = JsonSchemaType.Integer, Format = "int32", Minimum = "1", Default = JsonValue.Create(1)
+        });
+        SetParameterSchema(operation, "pageSize", new OpenApiSchema
+        {
+            Type = JsonSchemaType.Integer, Format = "int32", Minimum = "1", Maximum = "200", Default = JsonValue.Create(20)
+        });
+    }
+
+    private static void SetParameterSchema(OpenApiOperation operation, string name, OpenApiSchema schema)
+    {
+        if (operation.Parameters?.OfType<OpenApiParameter>().FirstOrDefault(parameter => parameter.Name == name) is { } parameter)
+            parameter.Schema = schema;
     }
 
     private static async Task<IResult> ListRulesAsync(string? source, string? deviceId, string? active,

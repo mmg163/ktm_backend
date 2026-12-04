@@ -15,6 +15,81 @@ namespace Ktm.Api.IntegrationTests;
 public sealed class BindingHttpTests(IdentityFixture fixture) : IClassFixture<IdentityFixture>
 {
     [Fact]
+    public async Task GeneratedOpenApiMatchesBindingErrorAndFilterContract()
+    {
+        using var factory = fixture.Factory.WithWebHostBuilder(builder => builder.UseSetting("OpenApi:Enabled", "true"));
+        using var client = factory.CreateClient();
+        using var actual = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        var contractPath = Path.Combine(Ktm.DataSaver.IntegrationTests.Postgres.DatabaseProvisioner.RepositoryRoot(),
+            "docs", "api", "binding.openapi.json");
+        using var expected = JsonDocument.Parse(await File.ReadAllTextAsync(contractPath));
+
+        var operations = new[]
+        {
+            (Path: "/api/v1/binding-rules", Method: "get"),
+            (Path: "/api/v1/binding-rules", Method: "post"),
+            (Path: "/api/v1/binding-rules/{id}", Method: "put"),
+            (Path: "/api/v1/binding-rules/{id}", Method: "delete"),
+            (Path: "/api/v1/bindings/unmatched", Method: "get"),
+            (Path: "/api/v1/bindings/resolve", Method: "post")
+        };
+        foreach (var (path, method) in operations)
+        {
+            var response = actual.RootElement.GetProperty("paths").GetProperty(path).GetProperty(method)
+                .GetProperty("responses").GetProperty("503");
+            var resolved = Dereference(actual.RootElement, response);
+            Assert.True(resolved.GetProperty("content").TryGetProperty("application/problem+json", out _),
+                $"{method.ToUpperInvariant()} {path} must declare 503 application/problem+json");
+        }
+
+        foreach (var path in new[] { "/api/v1/binding-rules", "/api/v1/bindings/unmatched" })
+        {
+            var expectedParameters = expected.RootElement.GetProperty("paths").GetProperty(path).GetProperty("get")
+                .GetProperty("parameters").EnumerateArray()
+                .Select(parameter => Dereference(expected.RootElement, parameter))
+                .ToDictionary(parameter => parameter.GetProperty("name").GetString()!, StringComparer.Ordinal);
+            var actualParameters = actual.RootElement.GetProperty("paths").GetProperty(path).GetProperty("get")
+                .GetProperty("parameters").EnumerateArray()
+                .Select(parameter => Dereference(actual.RootElement, parameter))
+                .Where(parameter => parameter.GetProperty("in").GetString() == "query")
+                .ToDictionary(parameter => parameter.GetProperty("name").GetString()!, StringComparer.Ordinal);
+            Assert.Equal(expectedParameters.Keys.Order(StringComparer.Ordinal), actualParameters.Keys.Order(StringComparer.Ordinal));
+            foreach (var (name, expectedParameter) in expectedParameters)
+            {
+                var expectedSchema = Dereference(expected.RootElement, expectedParameter.GetProperty("schema"));
+                var actualSchema = Dereference(actual.RootElement, actualParameters[name].GetProperty("schema"));
+                foreach (var property in new[] { "type", "format", "default", "minimum", "maximum", "minLength", "maxLength", "pattern" })
+                {
+                    var hasExpected = expectedSchema.TryGetProperty(property, out var expectedValue);
+                    var hasActual = actualSchema.TryGetProperty(property, out var actualValue);
+                    Assert.True(hasExpected == hasActual, $"{path} {name} schema differs for {property}");
+                    if (hasExpected)
+                        Assert.Equal(expectedValue.ToString(), actualValue.ToString());
+                }
+                var expectedHasEnum = expectedSchema.TryGetProperty("enum", out var expectedEnum);
+                var actualHasEnum = actualSchema.TryGetProperty("enum", out var actualEnum);
+                Assert.True(expectedHasEnum == actualHasEnum, $"{path} {name} enum differs");
+                if (expectedHasEnum)
+                    Assert.Equal(expectedEnum.EnumerateArray().Select(value => value.GetString()).Order(StringComparer.Ordinal),
+                        actualEnum.EnumerateArray().Select(value => value.GetString()).Order(StringComparer.Ordinal));
+            }
+        }
+
+        static JsonElement Dereference(JsonElement root, JsonElement value)
+        {
+            while (value.TryGetProperty("$ref", out var reference))
+            {
+                var path = reference.GetString()!;
+                Assert.StartsWith("#/", path, StringComparison.Ordinal);
+                value = root;
+                foreach (var segment in path[2..].Split('/'))
+                    value = value.GetProperty(segment.Replace("~1", "/").Replace("~0", "~"));
+            }
+            return value;
+        }
+    }
+
+    [Fact]
     public async Task RulesEnforceRolesValidationOverlapAndTransactionalAudit()
     {
         var employee = await EmployeeAsync("Binding rule employee");

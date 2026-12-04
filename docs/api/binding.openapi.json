@@ -62,6 +62,9 @@
           }
         ],
         "responses": {
+          "503": {
+            "$ref": "#/components/responses/BindingUnavailable"
+          },
           "200": {
             "description": "Страница правил",
             "content": {
@@ -101,6 +104,9 @@
           }
         },
         "responses": {
+          "503": {
+            "$ref": "#/components/responses/BindingUnavailable"
+          },
           "201": {
             "description": "Правило создано",
             "content": {
@@ -166,6 +172,9 @@
           }
         },
         "responses": {
+          "503": {
+            "$ref": "#/components/responses/BindingUnavailable"
+          },
           "200": {
             "description": "Правило обновлено",
             "content": {
@@ -201,6 +210,9 @@
           "binding-rules"
         ],
         "responses": {
+          "503": {
+            "$ref": "#/components/responses/BindingUnavailable"
+          },
           "204": {
             "description": "Правило деактивировано"
           },
@@ -264,6 +276,9 @@
           }
         ],
         "responses": {
+          "503": {
+            "$ref": "#/components/responses/BindingUnavailable"
+          },
           "200": {
             "description": "Страница групп и общая сводка",
             "content": {
@@ -305,6 +320,9 @@
           }
         },
         "responses": {
+          "503": {
+            "$ref": "#/components/responses/BindingUnavailable"
+          },
           "202": {
             "description": "Уточнение принято",
             "content": {
@@ -373,6 +391,20 @@
       }
     },
     "responses": {
+      "BindingUnavailable": {
+        "description": "База данных Binding временно недоступна.",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/ProblemDetails" },
+            "example": {
+              "type": "/problems/binding-unavailable",
+              "title": "binding-unavailable",
+              "status": 503,
+              "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+            }
+          }
+        }
+      },
       "BadRequest": {
         "description": "Некорректные поля, фильтры, периоды или сотрудник.",
         "content": {
