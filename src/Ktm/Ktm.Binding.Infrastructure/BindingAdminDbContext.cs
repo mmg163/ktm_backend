@@ -7,10 +7,19 @@ public sealed class BindingAdminDbContext(DbContextOptions<BindingAdminDbContext
 {
     public DbSet<BindingRuleEntity> Rules => Set<BindingRuleEntity>();
     public DbSet<BindingRuleEmployeeEntity> RuleEmployees => Set<BindingRuleEmployeeEntity>();
+    public DbSet<CurrentBindingSummaryEntity> CurrentBindings => Set<CurrentBindingSummaryEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("ktm");
+        modelBuilder.Entity<CurrentBindingSummaryEntity>(entity =>
+        {
+            entity.HasNoKey();
+            entity.ToView("event_bindings_current");
+            entity.Property(x => x.Status).HasColumnName("status");
+            entity.Property(x => x.OccurredAt).HasColumnName("occurred_at")
+                .HasColumnType("timestamp without time zone");
+        });
         modelBuilder.Entity<BindingRuleEntity>(entity =>
         {
             entity.ToTable("binding_rules");
@@ -47,6 +56,12 @@ public sealed class BindingAdminDbContext(DbContextOptions<BindingAdminDbContext
             entity.Property(x => x.EmployeeId).HasColumnName("employee_id");
         });
     }
+}
+
+public sealed class CurrentBindingSummaryEntity
+{
+    public string Status { get; set; } = "";
+    public DateTime OccurredAt { get; set; }
 }
 
 public sealed class BindingRuleEntity

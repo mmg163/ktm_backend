@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ktm.Api.Access;
+using Ktm.Binding.Infrastructure;
 using Ktm.Directory.Infrastructure;
 using Ktm.Identity.Application;
 using Ktm.Identity.Infrastructure;
@@ -11,6 +13,65 @@ using Npgsql;
 using Xunit;
 
 namespace Ktm.Api.IntegrationTests;
+
+public sealed class BindingSummaryTests(IdentityFixture fixture) : IClassFixture<IdentityFixture>
+{
+    [Fact]
+    public async Task SummaryUsesCurrentVersionsAndTwentyFourHourWindowRegardlessOfPageFilter()
+    {
+        var now = new DateTimeOffset(2030, 1, 3, 0, 0, 0, TimeSpan.Zero);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var binding = scope.ServiceProvider.GetRequiredService<BindingAdminDbContext>();
+        var directory = scope.ServiceProvider.GetRequiredService<DirectoryDbContext>();
+        var service = new BindingQueueService(binding, directory, new FixedClock(now));
+        var from = now.AddDays(-7);
+        var empty = await service.ListAsync("1c-do", null, from, now, 1, 20, CancellationToken.None);
+        Assert.Equal(new BindingSummary(0, 0, 0), empty.Summary);
+
+        var since = BindingApiService.DatabaseTime(now.AddHours(-24));
+        var until = BindingApiService.DatabaseTime(now);
+        var sql = binding.CurrentBindings.Where(item => item.OccurredAt >= since && item.OccurredAt < until)
+            .GroupBy(item => item.Status).Select(group => new { group.Key, Count = group.LongCount() }).ToQueryString();
+        Assert.Contains("GROUP BY", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("count(", sql, StringComparison.OrdinalIgnoreCase);
+
+        await using var connection = new NpgsqlConnection(fixture.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var seed = new NpgsqlCommand("""
+            INSERT INTO ktm.employees(id, last_name, full_name, full_name_norm, status)
+            VALUES ('aaaaaaaa-0000-0000-0000-000000000001', 'Тест', 'Тест', 'тест', 'active');
+            INSERT INTO ktm.events(event_id, source, source_event_id, occurred_at, received_at, event_type,
+                                   external_person_id, trust, payload, schema_version)
+            VALUES ('bbbbbbbb-0000-0000-0000-000000000001', 'skud', 'summary-bound', timestamp '2030-01-02 12:00',
+                    timestamp '2030-01-02 12:00', 'skud.test', 'p1', 100, '{}', 1),
+                   ('bbbbbbbb-0000-0000-0000-000000000002', 'cv', 'summary-ambiguous', timestamp '2030-01-02 00:00',
+                    timestamp '2030-01-02 00:00', 'cv.test', 'p2', 100, '{}', 1),
+                   ('bbbbbbbb-0000-0000-0000-000000000003', 'skud', 'summary-unmatched', timestamp '2030-01-02 14:00',
+                    timestamp '2030-01-02 14:00', 'skud.test', 'p3', 100, '{}', 1),
+                   ('bbbbbbbb-0000-0000-0000-000000000004', 'skud', 'summary-old', timestamp '2030-01-01 23:59',
+                    timestamp '2030-01-01 23:59', 'skud.test', 'p4', 100, '{}', 1),
+                   ('bbbbbbbb-0000-0000-0000-000000000005', 'skud', 'summary-upper-bound', timestamp '2030-01-03 00:00',
+                    timestamp '2030-01-03 00:00', 'skud.test', 'p5', 100, '{}', 1);
+            INSERT INTO ktm.event_bindings(event_id, occurred_at, version, status, employee_id, rule_kind, reason, bound_at)
+            VALUES ('bbbbbbbb-0000-0000-0000-000000000001', timestamp '2030-01-02 12:00', 1, 'unmatched', NULL, 'none', 'identifier_not_found', timestamp '2030-01-02 12:00'),
+                   ('bbbbbbbb-0000-0000-0000-000000000001', timestamp '2030-01-02 12:00', 2, 'bound', 'aaaaaaaa-0000-0000-0000-000000000001', 'identifier', 'ok', timestamp '2030-01-02 12:00'),
+                   ('bbbbbbbb-0000-0000-0000-000000000002', timestamp '2030-01-02 00:00', 1, 'ambiguous', NULL, 'identifier', 'identifier_conflict', timestamp '2030-01-02 00:00'),
+                   ('bbbbbbbb-0000-0000-0000-000000000003', timestamp '2030-01-02 14:00', 1, 'unmatched', NULL, 'none', 'identifier_not_found', timestamp '2030-01-02 14:00'),
+                   ('bbbbbbbb-0000-0000-0000-000000000004', timestamp '2030-01-01 23:59', 1, 'unmatched', NULL, 'none', 'identifier_not_found', timestamp '2030-01-01 23:59'),
+                   ('bbbbbbbb-0000-0000-0000-000000000005', timestamp '2030-01-03 00:00', 1, 'unmatched', NULL, 'none', 'identifier_not_found', timestamp '2030-01-03 00:00');
+            """, connection);
+        await seed.ExecuteNonQueryAsync();
+
+        var filtered = await service.ListAsync("1c-do", "unmatched", from, now, 1, 20, CancellationToken.None);
+        Assert.Empty(filtered.Items);
+        Assert.Equal(new BindingSummary(1, 1, 1), filtered.Summary);
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}
 
 public sealed class BindingHttpTests(IdentityFixture fixture) : IClassFixture<IdentityFixture>
 {

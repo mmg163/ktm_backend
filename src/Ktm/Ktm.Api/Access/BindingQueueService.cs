@@ -63,20 +63,16 @@ internal sealed class BindingQueueService(BindingAdminDbContext db, DirectoryDbC
         await using var count = new NpgsqlCommand(GroupSql + "SELECT count(*) FROM groups", connection, dbTransaction);
         AddFilters(count, source, status, from, to);
         var total = (long)(await count.ExecuteScalarAsync(ct))!;
-        await using var summaryCommand = new NpgsqlCommand("""
-            SELECT count(*) FILTER (WHERE status='bound'), count(*) FILTER (WHERE status='ambiguous'),
-                   count(*) FILTER (WHERE status='unmatched')
-            FROM ktm.event_bindings_current WHERE occurred_at >= @since AND occurred_at < @now
-            """, connection, dbTransaction);
         var now = time.GetUtcNow();
-        summaryCommand.Parameters.AddWithValue("since", NpgsqlDbType.Timestamp, BindingApiService.DatabaseTime(now.AddHours(-24)));
-        summaryCommand.Parameters.AddWithValue("now", NpgsqlDbType.Timestamp, BindingApiService.DatabaseTime(now));
-        BindingSummary summary;
-        await using (var reader = await summaryCommand.ExecuteReaderAsync(ct))
-        {
-            await reader.ReadAsync(ct);
-            summary = new BindingSummary(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
-        }
+        var since = BindingApiService.DatabaseTime(now.AddHours(-24));
+        var until = BindingApiService.DatabaseTime(now);
+        var counts = await db.CurrentBindings.AsNoTracking()
+            .Where(binding => binding.OccurredAt >= since && binding.OccurredAt < until)
+            .GroupBy(binding => binding.Status)
+            .Select(group => new { Status = group.Key, Count = group.LongCount() })
+            .ToDictionaryAsync(group => group.Status, group => group.Count, ct);
+        var summary = new BindingSummary(counts.GetValueOrDefault("bound"), counts.GetValueOrDefault("ambiguous"),
+            counts.GetValueOrDefault("unmatched"));
         await transaction.CommitAsync(ct);
         var ids = rows.SelectMany(x => x.Candidates).Distinct().ToArray();
         var names = await directory.Employees.AsNoTracking().Where(x => ids.Contains(x.Id))
