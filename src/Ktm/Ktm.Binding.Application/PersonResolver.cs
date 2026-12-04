@@ -19,9 +19,9 @@ public sealed class PersonResolver : IPersonResolver
                     .Select(employee => employee.EmployeeId).Distinct().Order().ToArray();
 
             if (matches.Length == 1)
-                return new("bound", matches[0], [], "identifier", null, "ok");
+                return new BindingResolution("bound", matches[0], [], "identifier", null, "ok");
             if (matches.Length > 1)
-                return new("ambiguous", null, matches, "identifier", null, "identifier_conflict");
+                return new BindingResolution("ambiguous", null, matches, "identifier", null, "identifier_conflict");
         }
 
         if (!string.IsNullOrEmpty(deviceId))
@@ -32,21 +32,26 @@ public sealed class PersonResolver : IPersonResolver
             {
                 var candidates = rule.EmployeeIds.Distinct().Order().ToArray();
                 if (candidates.Length == 1)
-                    return new("bound", candidates[0], [], "device_rule", rule.RuleId, "ok");
+                    return new BindingResolution("bound", candidates[0], [], "device_rule", rule.RuleId, "ok");
                 if (candidates.Length > 1)
-                    return new("ambiguous", null, candidates, "device_rule", rule.RuleId, "device_multi");
+                    return new BindingResolution("ambiguous", null, candidates, "device_rule", rule.RuleId,
+                        "device_multi");
             }
         }
 
         var reason = !string.IsNullOrEmpty(personId) ? "identifier_not_found"
             : !string.IsNullOrEmpty(deviceId) ? "device_unknown" : "no_person_id";
-        return new("unmatched", null, [], "none", null, reason);
+        return new BindingResolution("unmatched", null, [], "none", null, reason);
     }
 
-    private static Guid[] FindIdentifiers(BindingSnapshot snapshot, string source, string externalId, DateTimeOffset at) =>
-        snapshot.IdentifiersByKey[(source, externalId)].Where(item => IsValid(item.ValidFrom, item.ValidTo, at))
+    private static Guid[] FindIdentifiers(BindingSnapshot snapshot, string source, string externalId, DateTimeOffset at)
+    {
+        return snapshot.IdentifiersByKey[(source, externalId)].Where(item => IsValid(item.ValidFrom, item.ValidTo, at))
             .Select(item => item.EmployeeId).Distinct().Order().ToArray();
+    }
 
-    private static bool IsValid(DateTimeOffset from, DateTimeOffset? to, DateTimeOffset at) =>
-        from <= at && (to is null || at < to.Value);
+    private static bool IsValid(DateTimeOffset from, DateTimeOffset? to, DateTimeOffset at)
+    {
+        return from <= at && (to is null || at < to.Value);
+    }
 }

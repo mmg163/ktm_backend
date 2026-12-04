@@ -1,18 +1,35 @@
 namespace Ktm.Binding.Application;
 
-public sealed record BindingEvent(Guid EventId, DateTimeOffset OccurredAt, DateTimeOffset ReceivedAt,
-    string Source, string? DeviceId, string? ExternalPersonId);
+public sealed record BindingEvent(
+    Guid EventId,
+    DateTimeOffset OccurredAt,
+    DateTimeOffset ReceivedAt,
+    string Source,
+    string? DeviceId,
+    string? ExternalPersonId);
 
-public sealed record BindingIdentifier(Guid EmployeeId, string Source, string ExternalId,
-    DateTimeOffset ValidFrom, DateTimeOffset? ValidTo);
+public sealed record BindingIdentifier(
+    Guid EmployeeId,
+    string Source,
+    string ExternalId,
+    DateTimeOffset ValidFrom,
+    DateTimeOffset? ValidTo);
 
-public sealed record BindingDeviceRule(Guid RuleId, string Source, string DeviceId, bool IsActive,
-    DateTimeOffset ValidFrom, DateTimeOffset? ValidTo, IReadOnlyList<Guid> EmployeeIds);
+public sealed record BindingDeviceRule(
+    Guid RuleId,
+    string Source,
+    string DeviceId,
+    bool IsActive,
+    DateTimeOffset ValidFrom,
+    DateTimeOffset? ValidTo,
+    IReadOnlyList<Guid> EmployeeIds);
 
 public sealed record BindingEmployee(Guid EmployeeId, string? TabNumber);
 
-public sealed record BindingSnapshot(IReadOnlyList<BindingIdentifier> Identifiers,
-    IReadOnlyList<BindingDeviceRule> DeviceRules, IReadOnlyList<BindingEmployee> Employees)
+public sealed record BindingSnapshot(
+    IReadOnlyList<BindingIdentifier> Identifiers,
+    IReadOnlyList<BindingDeviceRule> DeviceRules,
+    IReadOnlyList<BindingEmployee> Employees)
 {
     public ILookup<(string Source, string ExternalId), BindingIdentifier> IdentifiersByKey { get; } =
         Identifiers.ToLookup(item => (item.Source, item.ExternalId));
@@ -24,8 +41,13 @@ public sealed record BindingSnapshot(IReadOnlyList<BindingIdentifier> Identifier
         Employees.Where(item => item.TabNumber is not null).ToLookup(item => item.TabNumber!.Trim());
 }
 
-public sealed record BindingResolution(string Status, Guid? EmployeeId, IReadOnlyList<Guid> CandidateEmployeeIds,
-    string RuleKind, Guid? RuleId, string Reason);
+public sealed record BindingResolution(
+    string Status,
+    Guid? EmployeeId,
+    IReadOnlyList<Guid> CandidateEmployeeIds,
+    string RuleKind,
+    Guid? RuleId,
+    string Reason);
 
 public interface IPersonResolver
 {

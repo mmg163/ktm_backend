@@ -2,7 +2,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ktm.Binding.Infrastructure;
 
-public sealed class BindingAdminDbContext(DbContextOptions<BindingAdminDbContext> options) : DbContext(options)
+public sealed class BindingAdminDbContext(DbContextOptions<BindingAdminDbContext> options)
+    : DbContext(options)
 {
     public DbSet<BindingRuleEntity> Rules => Set<BindingRuleEntity>();
     public DbSet<BindingRuleEmployeeEntity> RuleEmployees => Set<BindingRuleEmployeeEntity>();
@@ -19,12 +20,24 @@ public sealed class BindingAdminDbContext(DbContextOptions<BindingAdminDbContext
             entity.Property(x => x.Source).HasColumnName("source");
             entity.Property(x => x.DeviceId).HasColumnName("device_id");
             entity.Property(x => x.WorkplaceLabel).HasColumnName("workplace_label");
-            entity.Property(x => x.ValidFrom).HasColumnName("valid_from").HasColumnType("timestamp without time zone");
-            entity.Property(x => x.ValidTo).HasColumnName("valid_to").HasColumnType("timestamp without time zone");
+            entity
+                .Property(x => x.ValidFrom)
+                .HasColumnName("valid_from")
+                .HasColumnType("timestamp without time zone");
+            entity
+                .Property(x => x.ValidTo)
+                .HasColumnName("valid_to")
+                .HasColumnType("timestamp without time zone");
             entity.Property(x => x.IsActive).HasColumnName("is_active");
             entity.Property(x => x.CreatedBy).HasColumnName("created_by");
-            entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp without time zone");
-            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamp without time zone");
+            entity
+                .Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .HasColumnType("timestamp without time zone");
+            entity
+                .Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .HasColumnType("timestamp without time zone");
         });
         modelBuilder.Entity<BindingRuleEmployeeEntity>(entity =>
         {
