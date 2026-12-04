@@ -78,8 +78,32 @@ internal static class AuthEndpoints
         var user = await auth.GetCurrentUserAsync(userId, name, groups, cancellationToken);
         if (user is null) return BearerUnauthorized(context);
         var scope = await scopes.GetAsync(cancellationToken);
+        var (capabilities, rulesScope) = DescribeRulesAccess(
+            user.Role, context.User.FindFirst("role")?.Value, user.MustChangePassword, scope);
         return Results.Ok(new MeResponse(user.Id, user.Login, user.Provider,
-            user.Name, user.Groups, user.EmployeeId, user.LastLoginAt, user.Role, DescribeScope(scope), user.MustChangePassword));
+            user.Name, user.Groups, user.EmployeeId, user.LastLoginAt, user.Role, DescribeScope(scope),
+            user.MustChangePassword, capabilities, rulesScope));
+    }
+
+    internal static (IReadOnlyList<string> Capabilities, RulesScopeResponse? Scope) DescribeRulesAccess(
+        string? role, string? tokenRole, bool mustChangePassword, IAccessScope? scope)
+    {
+        if (mustChangePassword || scope is null || role != tokenRole || role != scope.Role)
+            return ([], null);
+
+        if (role is IdentityRoles.Admin or IdentityRoles.Executive)
+        {
+            IReadOnlyList<string> capabilities = role == IdentityRoles.Admin
+                ? ["view", "history", "create", "edit", "toggle", "copy"]
+                : ["view", "history"];
+            return (capabilities, new RulesScopeResponse(["*"], ["*"]));
+        }
+
+        if (role == IdentityRoles.Manager && scope.Kind == ScopeKind.Departments && scope.DepartmentIds.Count > 0)
+            return (["view", "history"], new RulesScopeResponse(
+                scope.DepartmentIds.Select(id => id.ToString()).ToArray(), ["*"]));
+
+        return ([], null);
     }
 
     private static IReadOnlyDictionary<string, object?>? DescribeScope(IAccessScope? scope) => scope?.Kind switch
@@ -166,7 +190,11 @@ internal sealed record ChangePasswordRequest(string? CurrentPassword, string? Ne
 /// <summary>Current user data from the account and the access token.</summary>
 internal sealed record MeResponse(Guid Id, string Login, string Provider, string Name, IReadOnlyList<string> Groups,
     Guid? EmployeeId, [property: JsonConverter(typeof(UtcDateTimeOffsetConverter))] DateTimeOffset? LastLoginAt,
-    string? Role, IReadOnlyDictionary<string, object?>? Scope, bool MustChangePassword);
+    string? Role, IReadOnlyDictionary<string, object?>? Scope, bool MustChangePassword,
+    IReadOnlyList<string> RulesCapabilities, RulesScopeResponse? RulesScope);
+
+/// <summary>Department and job-role scope for access to interpretation rules.</summary>
+internal sealed record RulesScopeResponse(IReadOnlyList<string> DepartmentIds, IReadOnlyList<string> RoleIds);
 
 internal sealed class UtcDateTimeOffsetConverter : JsonConverter<DateTimeOffset?>
 {

@@ -1,0 +1,1798 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "KTM Interpretation Rules API",
+    "version": "1.0",
+    "description": "BE-07. Чтение доступно admin, executive и manager. Права записи есть у admin. Для waitRecalc=true результат возвращается в recalc. Статус unavailable выдаётся при отсутствии исполнителя, pending при таймауте, done с итоговыми счётчиками."
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/v1/rules": {
+      "get": {
+        "operationId": "ListInterpretationRules",
+        "summary": "Список правил",
+        "description": "Фильтрация и область менеджера применены до пагинации.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Состояние.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "disabled"
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Канонический источник.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "skud",
+                "cv",
+                "1c-do"
+              ]
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "description": "Категория.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "presence",
+                "execution",
+                "access"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Часть названия или кода без учёта регистра.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Номер страницы.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "description": "Размер страницы.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Список правил",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос или ошибки полей. Код /problems/validation, словарь errors.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется действующий bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Роль не допускается или требуется смена пароля.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "CreateInterpretationRule",
+        "summary": "Создание правила",
+        "description": "Обычно создаётся выключенная ревизия 1. При enable=true сохраняются две ревизии атомарно и возвращается ревизия 2. copyOf задаёт исходное правило и необязательную ревизию, клиент свободен изменить поля новой записи.",
+        "parameters": [
+          {
+            "name": "enable",
+            "in": "query",
+            "required": false,
+            "description": "Включить правило при создании. По умолчанию false.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "waitRecalc",
+            "in": "query",
+            "required": false,
+            "description": "Ожидать пересчёта после фиксации версии. По умолчанию false.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Создание правила",
+            "headers": {
+              "Location": {
+                "required": true,
+                "description": "URL созданного правила.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Recalc-Job-Id": {
+                "description": "Идентификатор реальной задачи последней записанной ревизии. Отсутствует до подключения BE-08.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleWriteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос или ошибки полей. Код /problems/validation, словарь errors.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется действующий bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Роль не допускается или требуется смена пароля.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Правило, исходная копия или версия не найдены в доступной области.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Тип /problems/conflict с current для устаревшей ревизии, либо /problems/rule_overlap, /problems/condition_not_implemented или /problems/system_rule_readonly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/catalog": {
+      "get": {
+        "operationId": "GetInterpretationRulesCatalog",
+        "summary": "Каталог правил",
+        "description": "Справочник подразделений для менеджера ограничен поддеревьями. Родители вне доступа не раскрываются.",
+        "responses": {
+          "200": {
+            "description": "Каталог правил",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется действующий bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Роль не допускается или требуется смена пароля.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/{id}": {
+      "get": {
+        "operationId": "GetInterpretationRule",
+        "summary": "Текущее правило",
+        "description": "Возвращает текущий снимок. SYS и ALL-02 имеют readOnly=true и null в condition.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "UUID или текстовый код правила.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Текущее правило",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется действующий bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Роль не допускается или требуется смена пароля.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Правило, исходная копия или версия не найдены в доступной области.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "UpdateInterpretationRule",
+        "summary": "Обновление правила",
+        "description": "Создаёт новую ревизию с прежним статусом. Требует expectedRevision или If-Match. Если оба переданы, они должны совпасть. При устаревшей ревизии любой источник возвращает 409 current.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "UUID или текстовый код правила.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "Текущая ревизия в двойных кавычках.",
+            "schema": {
+              "type": "string",
+              "example": "\"2\""
+            }
+          },
+          {
+            "name": "waitRecalc",
+            "in": "query",
+            "required": false,
+            "description": "Ожидать пересчёта после фиксации версии. По умолчанию false.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Обновление правила",
+            "headers": {
+              "X-Recalc-Job-Id": {
+                "description": "Идентификатор реальной задачи последней записанной ревизии. Отсутствует до подключения BE-08.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleWriteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос или ошибки полей. Код /problems/validation, словарь errors.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется действующий bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Роль не допускается или требуется смена пароля.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Правило, исходная копия или версия не найдены в доступной области.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Тип /problems/conflict с current для устаревшей ревизии, либо /problems/rule_overlap, /problems/condition_not_implemented или /problems/system_rule_readonly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/{id}/toggle": {
+      "post": {
+        "operationId": "ToggleInterpretationRule",
+        "summary": "Переключение статуса",
+        "description": "Создаёт новую ревизию. Повтор текущего состояния даёт 400 по ключу status.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "UUID или текстовый код правила.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "waitRecalc",
+            "in": "query",
+            "required": false,
+            "description": "Ожидать пересчёта после фиксации версии. По умолчанию false.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToggleRule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Переключение статуса",
+            "headers": {
+              "X-Recalc-Job-Id": {
+                "description": "Идентификатор реальной задачи последней записанной ревизии. Отсутствует до подключения BE-08.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleWriteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос или ошибки полей. Код /problems/validation, словарь errors.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется действующий bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Роль не допускается или требуется смена пароля.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Правило, исходная копия или версия не найдены в доступной области.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Тип /problems/conflict с current для устаревшей ревизии, либо /problems/rule_overlap, /problems/condition_not_implemented или /problems/system_rule_readonly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/{id}/history": {
+      "get": {
+        "operationId": "GetInterpretationRuleHistory",
+        "summary": "История правила",
+        "description": "Новые записи первыми. Ревизии, раскрывающие чужие подразделения до или после изменения, исключаются для менеджера из выдачи и total.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "UUID или текстовый код правила.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Номер страницы.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "description": "Размер страницы.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "История правила",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос или ошибки полей. Код /problems/validation, словарь errors.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется действующий bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Роль не допускается или требуется смена пароля.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Правило, исходная копия или версия не найдены в доступной области.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/{id}/versions/{version}": {
+      "get": {
+        "operationId": "GetInterpretationRuleVersion",
+        "summary": "Снимок версии",
+        "description": "Версия доступна при доступе к текущему правилу и при отсутствии чужих подразделений в областях до и после этой ревизии.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "UUID или текстовый код правила.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "description": "Номер ревизии.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Снимок версии",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос или ошибки полей. Код /problems/validation, словарь errors.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется действующий bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Роль не допускается или требуется смена пароля.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Правило, исходная копия или версия не найдены в доступной области.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Condition": {
+        "type": "object",
+        "properties": {
+          "fieldId": {
+            "type": "string"
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "gt",
+              "gte"
+            ]
+          },
+          "threshold": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldId",
+          "operator",
+          "threshold",
+          "unit"
+        ]
+      },
+      "NullableCondition": {
+        "type": "object",
+        "properties": {
+          "fieldId": {
+            "type": "string"
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "gt",
+              "gte"
+            ]
+          },
+          "threshold": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldId",
+          "operator",
+          "threshold",
+          "unit"
+        ],
+        "nullable": true
+      },
+      "Action": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "score",
+              "signal",
+              "incident"
+            ]
+          },
+          "weightPoints": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "nullable": true
+          }
+        },
+        "required": [
+          "kind",
+          "weightPoints"
+        ]
+      },
+      "Scope": {
+        "type": "object",
+        "properties": {
+          "departmentIds": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "*"
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 1
+              }
+            ]
+          },
+          "roleIds": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "*"
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 1
+              }
+            ]
+          }
+        },
+        "required": [
+          "departmentIds",
+          "roleIds"
+        ]
+      },
+      "NullableActor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "nullable": true
+      },
+      "Rule": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "typeId": {
+            "type": "string",
+            "enum": [
+              "presence",
+              "execution",
+              "access",
+              null
+            ],
+            "nullable": true
+          },
+          "sourceId": {
+            "type": "string",
+            "enum": [
+              "skud",
+              "cv",
+              "1c-do",
+              null
+            ],
+            "nullable": true
+          },
+          "conditionType": {
+            "type": "string",
+            "nullable": true
+          },
+          "condition": {
+            "$ref": "#/components/schemas/NullableCondition"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "autoConfirm": {
+            "type": "boolean"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "observation",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "validTo": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "retroactive": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "system",
+              "scoring"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "disabled"
+            ]
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "implemented": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Время в UTC с суффиксом Z."
+          },
+          "updatedBy": {
+            "$ref": "#/components/schemas/NullableActor"
+          }
+        },
+        "required": [
+          "name",
+          "typeId",
+          "sourceId",
+          "conditionType",
+          "condition",
+          "params",
+          "action",
+          "autoConfirm",
+          "severity",
+          "scope",
+          "validFrom",
+          "validTo",
+          "retroactive",
+          "id",
+          "code",
+          "kind",
+          "revision",
+          "status",
+          "readOnly",
+          "implemented",
+          "updatedAt",
+          "updatedBy"
+        ]
+      },
+      "CreateRule": {
+        "type": "object",
+        "description": "Для реализованных типов и типов с полем в каталоге condition содержит объект. Проектный тип без схемы поля, например subtask_incomplete (execution/1c-do), принимает condition=null и params={} только в выключенном черновике. enable=true даёт 409 condition_not_implemented.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "typeId": {
+            "type": "string",
+            "enum": [
+              "presence",
+              "execution",
+              "access"
+            ]
+          },
+          "sourceId": {
+            "type": "string",
+            "enum": [
+              "skud",
+              "cv",
+              "1c-do"
+            ]
+          },
+          "conditionType": {
+            "type": "string"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/NullableCondition"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "autoConfirm": {
+            "type": "boolean"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "observation",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "validTo": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "retroactive": {
+            "type": "boolean"
+          },
+          "copyOf": {
+            "type": "object",
+            "properties": {
+              "ruleId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "revision": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "ruleId"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "typeId",
+          "sourceId",
+          "conditionType",
+          "condition",
+          "action",
+          "scope"
+        ]
+      },
+      "UpdateRule": {
+        "type": "object",
+        "description": "Для реализованных типов и типов с полем в каталоге condition содержит объект. Только выключенный черновик проектного типа без схемы поля принимает condition=null и params={}. Включённое состояние не позволяет установить проектный тип.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "typeId": {
+            "type": "string",
+            "enum": [
+              "presence",
+              "execution",
+              "access"
+            ]
+          },
+          "sourceId": {
+            "type": "string",
+            "enum": [
+              "skud",
+              "cv",
+              "1c-do"
+            ]
+          },
+          "conditionType": {
+            "type": "string"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/NullableCondition"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "autoConfirm": {
+            "type": "boolean"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "observation",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "validTo": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "retroactive": {
+            "type": "boolean"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "name",
+          "typeId",
+          "sourceId",
+          "conditionType",
+          "condition",
+          "action",
+          "scope"
+        ]
+      },
+      "ToggleRule": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "enabled",
+          "expectedRevision"
+        ]
+      },
+      "RuleWriteResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Rule"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "recalc": {
+                "$ref": "#/components/schemas/Recalc"
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Warning"
+                }
+              }
+            },
+            "required": []
+          }
+        ]
+      },
+      "Warning": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "severity_weight_mismatch"
+            ]
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "action.weightPoints"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "field",
+          "message"
+        ]
+      },
+      "Recalc": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "unavailable",
+              "pending",
+              "done",
+              "failed"
+            ]
+          },
+          "violationsCreated": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "affectedEmployees": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "1adecade-c222-4dcf-aa01-ea1006912c23:1"
+          },
+          "ruleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "actor": {
+            "type": "string",
+            "nullable": true
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Время в UTC с суффиксом Z."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "copy",
+              "update",
+              "toggle",
+              "seed"
+            ]
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "before": {},
+                "after": {}
+              },
+              "required": [
+                "field",
+                "before",
+                "after"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "ruleId",
+          "revision",
+          "actor",
+          "at",
+          "action",
+          "changes"
+        ]
+      },
+      "RulePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "HistoryPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "Label": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "Catalog": {
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Label"
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "skud",
+                    "cv",
+                    "1c-do"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "typeIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "presence",
+                            "execution",
+                            "access"
+                          ]
+                        }
+                      },
+                      "unit": {
+                        "type": "string"
+                      },
+                      "min": {
+                        "type": "number"
+                      },
+                      "max": {
+                        "type": "number"
+                      },
+                      "operators": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "gt",
+                            "gte"
+                          ]
+                        }
+                      },
+                      "conditionType": {
+                        "type": "string"
+                      },
+                      "implemented": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label",
+                      "typeIds",
+                      "unit",
+                      "min",
+                      "max",
+                      "operators",
+                      "conditionType",
+                      "implemented"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "fields"
+              ]
+            }
+          },
+          "operators": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Label"
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "score",
+                    "signal",
+                    "incident"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "typeIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "presence",
+                      "execution",
+                      "access"
+                    ]
+                  }
+                },
+                "weightRange": {
+                  "type": "object",
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "min",
+                    "max"
+                  ],
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "typeIds",
+                "weightRange"
+              ]
+            }
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Label"
+            }
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "parentId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "parentId"
+              ]
+            }
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            }
+          },
+          "paramSchemas": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "systemRules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "name",
+                "description"
+              ]
+            }
+          },
+          "projectRules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "conditionType": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "implemented": {
+                  "type": "boolean",
+                  "enum": [
+                    false
+                  ]
+                }
+              },
+              "required": [
+                "code",
+                "name",
+                "conditionType",
+                "implemented"
+              ]
+            }
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "nameMax": {
+                "type": "integer",
+                "format": "int32",
+                "enum": [
+                  120
+                ]
+              }
+            },
+            "required": [
+              "nameMax"
+            ]
+          }
+        },
+        "required": [
+          "types",
+          "sources",
+          "operators",
+          "actions",
+          "severities",
+          "departments",
+          "roles",
+          "paramSchemas",
+          "systemRules",
+          "projectRules",
+          "limits"
+        ]
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "current": {
+            "$ref": "#/components/schemas/Rule"
+          },
+          "conflictingRuleId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status"
+        ]
+      }
+    }
+  }
+}

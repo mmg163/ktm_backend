@@ -4,6 +4,7 @@ using Ktm.HostedServices;
 using Ktm.HostedServices.Admin;
 using Ktm.HostedServices.Health;
 using Ktm.Identity.Infrastructure;
+using Ktm.Interpretation.Application.Rules;
 using Ktm.Interpretation.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -63,6 +64,9 @@ static void AddCoreWorkers(IServiceCollection services, IConfiguration configura
     if (configuration.GetValue<bool>("HostedServices:Interpretation:Enabled"))
     {
         services.AddModuleDatabase<InterpretationDbContext>(configuration, "Ktm:Interpretation:Postgres");
+        services.AddSingleton<RuleSet>();
+        services.AddSingleton<IRuleSet>(provider => provider.GetRequiredService<RuleSet>());
+        services.AddScoped<RuleSetSource>();
         services.AddHostedService<InterpretationService>();
     }
 }

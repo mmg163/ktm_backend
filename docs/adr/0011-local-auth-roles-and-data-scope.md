@@ -56,7 +56,8 @@ Fallback требует аутентификации. Login, refresh, logout и 
 | `IncidentDispute` | `employee` только по собственному инциденту |
 | `IncidentMessage` | `employee` по собственному инциденту, `manager` в пределах области |
 | `IncidentRespond` | `manager` в пределах области для закрытия инцидента |
-| `RulesRead`, `ReportsRead` | `hr`, `executive`, `admin` |
+| `RulesRead` | `manager`, `executive`, `admin`, область руководителя применяется в SQL |
+| `ReportsRead` | `hr`, `executive`, `admin` |
 | `RulesWrite`, `AdminOnly` | `admin` |
 | `WorkplaceZonesRead` | `hr`, `admin`, изменения под `AdminOnly` |
 

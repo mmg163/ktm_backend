@@ -22,6 +22,8 @@ public sealed class AuthenticationTests(IdentityFixture fixture) : IClassFixture
         var first = await LoginAsync(client);
         var profile = await MeAsync(client, first.AccessToken);
         Assert.Equal("ivanov", profile.GetProperty("login").GetString());
+        Assert.Empty(profile.GetProperty("rulesCapabilities").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, profile.GetProperty("rulesScope").ValueKind);
         Assert.Equal(JsonValueKind.Null, profile.GetProperty("employeeId").ValueKind);
         Assert.EndsWith("Z", profile.GetProperty("lastLoginAt").GetString());
 

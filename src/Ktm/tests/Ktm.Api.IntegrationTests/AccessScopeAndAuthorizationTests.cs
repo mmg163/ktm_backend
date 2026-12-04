@@ -37,8 +37,8 @@ public sealed class AccessScopeAndAuthorizationTests
 
     [Theory]
     [InlineData(IdentityRoles.Employee, AnyUser, EmployeeRead, IncidentRead, IncidentDispute, IncidentMessage)]
-    [InlineData(IdentityRoles.Hr, AnyUser, EmployeeRead, EmployeeSearch, EmployeeWrite, OrgRead, EventsRead, IncidentRead, RulesRead, ReportsRead, WorkplaceZonesRead)]
-    [InlineData(IdentityRoles.Manager, AnyUser, EmployeeRead, EmployeeSearch, OrgRead, OperationsRead, EventsRead, IncidentRead, IncidentMessage, IncidentRespond)]
+    [InlineData(IdentityRoles.Hr, AnyUser, EmployeeRead, EmployeeSearch, EmployeeWrite, OrgRead, EventsRead, IncidentRead, ReportsRead, WorkplaceZonesRead)]
+    [InlineData(IdentityRoles.Manager, AnyUser, EmployeeRead, EmployeeSearch, OrgRead, OperationsRead, EventsRead, IncidentRead, IncidentMessage, IncidentRespond, RulesRead)]
     [InlineData(IdentityRoles.Executive, AnyUser, EmployeeRead, EmployeeSearch, OrgRead, OperationsRead, IncidentRead, RulesRead, ReportsRead)]
     [InlineData(IdentityRoles.Admin, AnyUser, EmployeeRead, EmployeeSearch, EmployeeWrite, OrgRead, OperationsRead, EventsRead, IncidentRead, RulesRead, RulesWrite, ReportsRead, AdminOnly, WorkplaceZonesRead)]
     public async Task CurrentRoleMustSatisfyEachNamedPolicy(string role, params string[] permitted)
@@ -60,8 +60,9 @@ public sealed class AccessScopeAndAuthorizationTests
         using var setup = await client.GetAsync("/setup");
         using var fallback = await client.GetAsync("/fallback");
         using var policy = await client.GetAsync("/policy/" + AdminOnly);
+        using var rules = await client.GetAsync("/policy/" + RulesRead);
         Assert.Equal(HttpStatusCode.OK, setup.StatusCode);
-        foreach (var blocked in new[] { fallback, policy })
+        foreach (var blocked in new[] { fallback, policy, rules })
         {
             Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
             Assert.Equal("application/problem+json", blocked.Content.Headers.ContentType?.MediaType);

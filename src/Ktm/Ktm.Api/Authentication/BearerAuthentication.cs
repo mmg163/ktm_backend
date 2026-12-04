@@ -42,7 +42,7 @@ internal static class BearerAuthentication
             AddRolePolicy(Policies.IncidentDispute, Employee);
             AddRolePolicy(Policies.IncidentMessage, Employee, Manager);
             AddRolePolicy(Policies.IncidentRespond, Manager);
-            AddRolePolicy(Policies.RulesRead, Hr, Executive, Admin);
+            AddRolePolicy(Policies.RulesRead, Manager, Executive, Admin);
             AddRolePolicy(Policies.RulesWrite, Admin);
             AddRolePolicy(Policies.ReportsRead, Hr, Executive, Admin);
             AddRolePolicy(Policies.AdminOnly, Admin);
